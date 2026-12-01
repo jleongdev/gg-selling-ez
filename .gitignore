@@ -1,9 +1,15 @@
 # ===== Environment & Secrets =====
 .env
+.env*
+!.env.example
 *.env
 .env.local
 .env.production
 backend/.env
+
+# ===== Node & Vercel =====
+node_modules/
+.vercel
 
 # ===== Python Virtual Environment =====
 venv/
@@ -44,6 +50,8 @@ logs/
 # ===== Testing =====
 .pytest_cache/
 .coverage
+coverage/
+coverage.xml
 htmlcov/
 
 # ===== Project Specific =====
@@ -59,8 +67,3 @@ dump.rdb
 .infisical/
 
 .agent/
-
-coverage/
-htmlcov/
-.coverage
-coverage.xml
