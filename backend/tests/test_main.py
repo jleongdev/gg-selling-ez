@@ -139,12 +139,16 @@ async def test_sentry_initialized_in_production_when_dsn_set(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_sentry_enforced_in_production_raises_without_dsn(monkeypatch):
+async def test_sentry_skips_gracefully_in_production_without_dsn(monkeypatch):
+    import sentry_sdk
+
+    mock_init = MagicMock()
+    monkeypatch.setattr(sentry_sdk, "init", mock_init)
     monkeypatch.setenv("SENTRY_DSN", "")
     monkeypatch.setenv("ENV", "production")
     try:
-        with pytest.raises(RuntimeError, match="SENTRY_DSN environment variable is strictly required in production"):
-            _reload_main()
+        _reload_main()
+        mock_init.assert_not_called()
     finally:
         monkeypatch.undo()
         _reload_main()

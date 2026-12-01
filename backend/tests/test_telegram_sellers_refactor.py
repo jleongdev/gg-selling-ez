@@ -158,3 +158,95 @@ def test_fulfill_purchase_emits_seller_telegram_id(monkeypatch):
     assert payload["order_id"] == "ord-77"
     assert payload["amount"] == 120.0
     assert payload["seller_telegram_id"] == 777888
+
+
+@pytest.mark.asyncio
+async def test_admin_list_sellers_returns_registered_sellers(client, admin_user, patch_supabase, fake_supabase):
+    admin_user()
+    sellers = [
+        {"telegram_id": 1001, "username": "ali", "display_name": "Ali", "email": "ali@example.com"},
+        {"telegram_id": 1002, "username": "mei", "display_name": "Mei", "email": None},
+    ]
+    fake_supabase.table.return_value.select.return_value.order.return_value.execute.return_value = SimpleNamespace(
+        data=sellers
+    )
+    patch_supabase("core.connector", admin=fake_supabase)
+    patch_supabase("domains.identity.sellers", admin=fake_supabase)
+
+    resp = await client.get("/admin/sellers")
+    assert resp.status_code == 200
+    assert resp.json() == sellers
+
+
+@pytest.mark.asyncio
+async def test_admin_summary_includes_consignment_counts(client, admin_user, monkeypatch):
+    admin_user()
+    monkeypatch.setattr("domains.identity.IdentityService.count_users", lambda: 5)
+    monkeypatch.setattr("domains.identity.SellerService.count_sellers", lambda: 3)
+    monkeypatch.setattr("domains.negotiation.NegotiationService.count_conversations", lambda: 4)
+    monkeypatch.setattr("domains.catalog.CatalogService.count_by_status", lambda: {"available": 2, "sold": 1})
+    monkeypatch.setattr(
+        "domains.billing.BillingService.order_summary",
+        lambda: (
+            {"pending_info": 1, "confirmed": 1, "shipped": 0, "delivered": 1},
+            [
+                {"status": "pending_info", "amount": 50, "seller_payout_status": "pending"},
+                {"status": "confirmed", "amount": 100, "seller_payout_status": "paid"},
+                {"status": "delivered", "amount": 150, "seller_payout_status": "pending"},
+            ],
+        ),
+    )
+
+    resp = await client.get("/admin/summary")
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "users": 5,
+        "sellers_total": 3,
+        "conversations": 4,
+        "items_total": 3,
+        "items_available": 2,
+        "items_sold": 1,
+        "orders_total": 3,
+        "orders_pending": 1,
+        "orders_confirmed": 1,
+        "orders_shipped": 0,
+        "orders_delivered": 1,
+        "payouts_pending": 2,
+        "payouts_paid": 1,
+        "sales_total": 300,
+    }
+
+
+def test_finalize_won_sale_notifies_telegram_seller_email_and_skips_placeholder(monkeypatch):
+    from domains.billing import fulfillment
+
+    fake_sb = MagicMock()
+    monkeypatch.setattr(fulfillment, "admin_supabase", fake_sb)
+    monkeypatch.setattr("domains.catalog.CatalogService.get_item_seller_telegram_id", lambda *a, **k: 555666)
+    monkeypatch.setattr(fulfillment.bus, "emit", lambda *a, **k: None)
+    monkeypatch.setattr(fulfillment, "broadcast_to_chat", lambda *a, **k: None)
+    monkeypatch.setattr("core.email_service.send_purchase_receipt", MagicMock(return_value=True))
+    monkeypatch.setattr("core.env.ADMIN_NOTIFY_EMAIL", "ops@example.com")
+
+    sent_alerts = []
+    monkeypatch.setattr(
+        "core.email_service.send_seller_sale_alert",
+        lambda to_email, info: sent_alerts.append((to_email, info)) or True,
+    )
+
+    # Configured seller email receives an alert in addition to ADMIN_NOTIFY_EMAIL.
+    monkeypatch.setattr(
+        "domains.identity.SellerService.get_telegram_seller",
+        lambda *a, **k: {"telegram_id": 555666, "email": "seller@example.com"},
+    )
+    fulfillment._finalize_won_sale("item-1", "buyer-1", "pi_1", 80.0, "Desk", "buyer@example.com", "ord-1")
+    assert [email for email, _ in sent_alerts] == ["seller@example.com", "ops@example.com"]
+
+    # Placeholder TODO_SET_* seller email is skipped safely.
+    sent_alerts.clear()
+    monkeypatch.setattr(
+        "domains.identity.SellerService.get_telegram_seller",
+        lambda *a, **k: {"telegram_id": 555666, "email": "TODO_SET_SELLER_EMAIL"},
+    )
+    fulfillment._finalize_won_sale("item-2", "buyer-1", "pi_2", 90.0, "Chair", "buyer@example.com", "ord-2")
+    assert [email for email, _ in sent_alerts] == ["ops@example.com"]

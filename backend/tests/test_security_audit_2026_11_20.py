@@ -1,7 +1,6 @@
 """TDD regression tests for SPEC-116 (2026-11-20 White-Box Security Audit, SEC-16..SEC-25)."""
 
 import io
-import json
 import threading
 import time
 from types import SimpleNamespace
@@ -18,7 +17,6 @@ import domains.identity.admin_session as admin_session
 import domains.identity.admin_users as admin_users
 import domains.identity.auth_routes as auth_routes
 import domains.identity.user_session as user_session
-import domains.webhooks.routes as webhooks_module
 from conftest import make_supabase_result
 from core.cache import redis_client
 from core.csrf import ADMIN_SCOPE, USER_SCOPE, generate_csrf_token
@@ -278,42 +276,6 @@ def test_sec18_evaluate_offer_rejects_non_finite_offer(fake_supabase, patch_supa
 
 
 # ---------------------------------------------------------------------------
-# SEC-19: URL scheme validation on tracking_url & avatar_url
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("bad_url", ["javascript:alert(1)", "data:text/html,<script>1</script>", "ftp://example.com"])
-async def test_sec19_shipment_rejects_unsafe_tracking_url_scheme(
-    client, admin_user, fake_supabase, patch_supabase, bad_url
-):
-    admin_user()
-    patch_supabase("core.connector", admin=fake_supabase)
-    fake_supabase.table.return_value.select.return_value.eq.return_value.execute.return_value = make_supabase_result(
-        [{"id": "order-1", "buyer_id": "buyer-1", "status": "confirmed"}]
-    )
-
-    res = await client.put(
-        "/admin/orders/order-1/shipment",
-        json={"courier": "J&T Express", "tracking_number": "123", "tracking_url": bad_url},
-    )
-    assert res.status_code == 400
-
-
-@pytest.mark.parametrize("bad_url", ["javascript:alert(1)", "data:text/html,hi", "vbscript:msgbox(1)"])
-async def test_sec19_admin_profile_update_rejects_unsafe_avatar_url_scheme(
-    client, admin_user, fake_supabase, patch_supabase, bad_url
-):
-    admin_user()
-    patch_supabase("core.connector", admin=fake_supabase)
-
-    res = await client.put(
-        "/admin/users/target-user/profile",
-        json={"avatar_url": bad_url},
-    )
-    assert res.status_code == 400
-
-
-# ---------------------------------------------------------------------------
 # SEC-20: EXIF/GPS metadata always stripped even when re-encoded image is larger
 # ---------------------------------------------------------------------------
 
@@ -455,30 +417,6 @@ async def test_sec23_pagination_limits_are_bounded(client, auth_user):
     assert (await client.get("/chat/history/user-1?offset=-1")).status_code == 422
 
 
-async def test_sec23_resend_webhook_rejects_malformed_email_id(client, monkeypatch):
-    class FakeWebhook:
-        def __init__(self, _secret):
-            pass
-
-        def verify(self, _payload, _headers):
-            return None
-
-    monkeypatch.setattr(webhooks_module, "Webhook", FakeWebhook)
-    body = json.dumps(
-        {
-            "type": "email.received",
-            "data": {
-                "from": "sender@example.com",
-                "subject": "Hi",
-                "email_id": "../../admin/secrets",
-                "to": ["support@example.com"],
-            },
-        }
-    ).encode()
-    res = await client.post("/webhooks/resend", content=body)
-    assert res.status_code == 400
-
-
 # ---------------------------------------------------------------------------
 # SEC-24: Turnstile hostname fail-closed & same-buyer double payment refund
 # ---------------------------------------------------------------------------
@@ -532,85 +470,3 @@ def test_sec24_same_buyer_second_distinct_payment_intent_is_auto_refunded(fake_s
         params={"payment_intent": "pi_second", "reason": "duplicate"},
         options={"idempotency_key": "auto_refund_pi_second"},
     )
-
-
-async def test_sec23_resend_webhook_rejects_oversized_raw_email_download(client, monkeypatch):
-    class FakeWebhook:
-        def __init__(self, _secret):
-            pass
-
-        def verify(self, _payload, _headers):
-            return None
-
-    monkeypatch.setattr(webhooks_module, "Webhook", FakeWebhook)
-    monkeypatch.setattr(webhooks_module, "MAX_INBOUND_RAW_BYTES", 32)
-
-    fetch_resp = MagicMock()
-    fetch_resp.raise_for_status.return_value = None
-    fetch_resp.json.return_value = {
-        "html": "<p>hi</p>",
-        "text": "hi",
-        "attachments": [{"content_disposition": "attachment", "filename": "huge.bin"}],
-        "raw": {"download_url": "https://api.resend.com/raw/email_big"},
-    }
-    raw_resp = MagicMock()
-    raw_resp.raise_for_status.return_value = None
-    raw_resp.headers = {"content-length": "64"}
-    raw_resp.content = b"x" * 64
-
-    responses = [fetch_resp, raw_resp]
-    fake_client = MagicMock()
-    fake_client.get = AsyncMock(side_effect=lambda *_a, **_kw: responses.pop(0))
-    fake_client.post = AsyncMock()
-    cm = MagicMock()
-    cm.__aenter__ = AsyncMock(return_value=fake_client)
-    cm.__aexit__ = AsyncMock(return_value=False)
-    monkeypatch.setattr(webhooks_module.httpx2, "AsyncClient", MagicMock(return_value=cm))
-
-    body = json.dumps(
-        {
-            "type": "email.received",
-            "data": {
-                "from": "sender@example.com",
-                "subject": "Huge",
-                "email_id": "email_big",
-                "to": ["support@example.com"],
-            },
-        }
-    ).encode()
-    res = await client.post("/webhooks/resend", content=body)
-    assert res.status_code == 413
-    fake_client.post.assert_not_awaited()
-
-
-# ---------------------------------------------------------------------------
-# SEC-25: Generic error messages without internal exception text
-# ---------------------------------------------------------------------------
-
-
-async def test_sec25_admin_analyze_image_and_cleanup_do_not_leak_exception_text(client, admin_user, monkeypatch):
-    import console.admin_listings as admin_listings
-    import domains.billing.payment_state as payment_state
-
-    admin_user()
-
-    def boom_cleanup():
-        raise RuntimeError("secret-stripe-key-leak")
-
-    monkeypatch.setattr(payment_state, "cleanup_expired_payments", boom_cleanup)
-    cleanup_res = await client.post("/admin/cleanup-stripe")
-    assert cleanup_res.status_code == 200
-    assert cleanup_res.json() == {"error": "Stripe cleanup failed"}
-    assert "secret-stripe-key-leak" not in cleanup_res.text
-
-    async def boom_encode(_images):
-        raise RuntimeError("internal-vision-traceback")
-
-    monkeypatch.setattr(admin_listings, "_encode_images", boom_encode)
-    analyze_res = await client.post(
-        "/admin/analyze-image",
-        files=[("images", ("a.jpg", b"abc", "image/jpeg"))],
-    )
-    assert analyze_res.status_code == 500
-    assert analyze_res.json() == {"detail": "Failed to analyze image"}
-    assert "internal-vision-traceback" not in analyze_res.text

@@ -14,7 +14,7 @@ from core.env import (
 )
 
 
-def get_logger(name: str = "nego_lah") -> logging.Logger:
+def get_logger(name: str = "gg_selling_ez") -> logging.Logger:
     logger = logging.getLogger(name)
     if not logger.handlers:
         handler = logging.StreamHandler(sys.stdout)
@@ -29,7 +29,7 @@ def get_logger(name: str = "nego_lah") -> logging.Logger:
     return logger
 
 
-logger = get_logger("nego_lah")
+logger = get_logger("gg_selling_ez")
 
 # Cookies that are credentials. `send_default_pii` makes the FastAPI integration
 # attach `request.cookies` to every event, and Sentry's scrubber only redacts
@@ -83,7 +83,8 @@ def init_sentry(is_prod: bool = False):
 
     sentry_dsn = os.environ.get("SENTRY_DSN")
     if not sentry_dsn:
-        raise RuntimeError("SENTRY_DSN environment variable is strictly required in production mode.")
+        logger.warning("SENTRY_DSN not set — continuing without Sentry telemetry in production.")
+        return
 
     from sentry_sdk.integrations.fastapi import FastApiIntegration
     from sentry_sdk.integrations.httpx import HttpxIntegration
@@ -110,13 +111,11 @@ def init_sentry(is_prod: bool = False):
         # 3. Traces (Distributed tracing)
         traces_sample_rate=0.2,
         trace_propagation_targets=[
-            "https://api.negolah.my",
-            "https://negolah.my",
-            "https://www.negolah.my",
             "http://localhost:8000",
             "http://localhost:3000",
             "http://127.0.0.1:8000",
             "http://127.0.0.1:3000",
+            r"^https://.*\.vercel\.app$",
         ],
         # 4. Profiles (Continuous CPU profiling flame charts)
         profiles_sample_rate=0.2,

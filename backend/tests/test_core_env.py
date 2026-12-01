@@ -64,21 +64,24 @@ def test_the_user_key_never_falls_back_to_the_admin_key():
 
 
 def test_session_cookies_are_host_only_but_csrf_spans_the_site(monkeypatch):
-    """SEC-13: only api.negolah.my reads `nl_sid`/`admin_sid`, so they carry no Domain.
-    The CSRF cookie must stay readable from negolah.my, where the SPA echoes it."""
+    """Session cookies carry no Domain (host-only); CSRF_COOKIE_DOMAIN defaults to None unless configured."""
     import importlib
 
     import core.env
 
     for name in ("USER_COOKIE_DOMAIN", "ADMIN_COOKIE_DOMAIN", "CSRF_COOKIE_DOMAIN"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("FRONTEND_URL", "https://negolah.my")
+    monkeypatch.setenv("FRONTEND_URL", "https://gg-selling-ez.vercel.app")
     try:
         env = importlib.reload(core.env)
         assert env.USER_COOKIE_DOMAIN is None
         assert env.ADMIN_COOKIE_DOMAIN is None
-        assert env.CSRF_COOKIE_DOMAIN == ".negolah.my"
-        assert env.LEGACY_SESSION_COOKIE_DOMAIN == ".negolah.my"
+        assert env.CSRF_COOKIE_DOMAIN is None
+        assert env.LEGACY_SESSION_COOKIE_DOMAIN is None
+
+        monkeypatch.setenv("CSRF_COOKIE_DOMAIN", ".gg-selling-ez.vercel.app")
+        env_with_csrf_domain = importlib.reload(core.env)
+        assert env_with_csrf_domain.CSRF_COOKIE_DOMAIN == ".gg-selling-ez.vercel.app"
     finally:
         monkeypatch.undo()
         importlib.reload(core.env)

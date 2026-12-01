@@ -1,10 +1,3 @@
-# SPEC-043 workstream C: both services share one 2 GB / 1–2 vCPU Lightsail box.
-# Without limits Docker lets them compete first-come. Caddy gets a hard ceiling
-# (it is cheap and must stay cheap); the API gets the remaining memory and is
-# left CPU-uncapped so it can use whatever is genuinely spare. Redis is managed
-# (Upstash, via the REDIS_URL secret); the local sidecar was retired 2026-10-07.
-# Docker's json-file driver grows without bound by default; on a small
-# Lightsail disk that is an outage on a timer.
 x-logging: &default-logging
   driver: json-file
   options:
@@ -12,42 +5,39 @@ x-logging: &default-logging
     max-file: "3"
 
 services:
+  redis:
+    image: redis:7-alpine
+    container_name: gg-selling-ez-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    logging: *default-logging
 
   backend:
-    # Image is built & pushed by CI; the server pulls it (never builds locally).
-    # CI pins BACKEND_IMAGE_TAG to the commit SHA; a rollback is
-    # `sudo env BACKEND_IMAGE_TAG=<previous sha> docker compose up -d backend`.
-    image: ghcr.io/terryong31/gg-selling-ez-backend:${BACKEND_IMAGE_TAG:-latest}
     build: ./backend
     container_name: gg-selling-ez-backend
-    restart: always
-    expose:
-      - "8000"
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
     env_file:
-      - ./backend/.env
+      - path: ./backend/.env
+        required: false
     environment:
       - PYTHONUNBUFFERED=1
-      - ENV=production
-      # REDIS_URL deliberately NOT set here. Compose's `environment:` overrides
-      # `env_file:`, so pinning it here would silently outrank whatever Infisical
-      # exported into backend/.env. It comes from the env file: the managed
-      # endpoint (Upstash, `rediss://`) is a secret change and a redeploy, not a
-      # code change. redis-py reads the TLS scheme itself.
-      # Pinned rather than inherited: the Dockerfile's fallback is 4, which put
-      # four worker processes on a box with one or two cores. Matching the
-      # worker count to the cores means less context-switching between workers
-      # and more CPU left for Caddy sitting beside them.
-      - WEB_CONCURRENCY=2
-    # The API is the one process that legitimately needs room, so it takes the
-    # memory Caddy doesn't and stays CPU-uncapped — a ceiling here would
-    # idle capacity that nothing else is asking for.
-    mem_limit: 1200m
-    # Shutdown waits up to SHUTDOWN_TURN_GRACE_SECONDS (20 s) for in-flight
-    # agent turns; Docker's default 10 s would SIGKILL them first.
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+      - WEB_CONCURRENCY=${WEB_CONCURRENCY:-2}
     stop_grace_period: 30s
     logging: *default-logging
     healthcheck:
-      test: [ "CMD", "curl", "-fsS", "http://localhost:8000/health" ]
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -246,7 +246,7 @@ def test_row_policy_hides_soft_deleted_listings():
         pathlib.Path(__file__).resolve().parents[2]
         / "supabase"
         / "migrations"
-        / "20260702000000_items_column_privileges.sql"
+        / "20261202000000_initial_schema.sql"
     ).read_text()
 
     assert "revoke select on public.items from anon, authenticated;" in migration

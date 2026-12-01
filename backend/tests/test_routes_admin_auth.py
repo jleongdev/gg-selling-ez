@@ -57,8 +57,7 @@ from fastapi import HTTPException
 import domains.identity.admin_auth as admin_auth
 import domains.identity.admin_session as admin_session
 import domains.identity.admin_users as admin_users
-import domains.negotiation.admin_routes as admin_chats
-from conftest import PNG_BYTES, inbox_from, make_supabase_result
+from conftest import inbox_from, make_supabase_result
 from domains.negotiation.memory import conversation_memory
 
 # ---------------------------------------------------------------------------
@@ -270,20 +269,18 @@ async def test_get_all_users_merges_auth_profile_and_settings(client, admin_user
     assert len(body) == 2
 
     # user1: metadata wins for display_name/avatar; no profile row -> is_banned defaults False;
-    # settings row present -> ai_enabled/admin_intervening reflect it.
+    # settings row present -> ai_enabled reflects it.
     assert body["u1"]["display_name"] == "Alice A"
     assert body["u1"]["avatar_url"] == "http://a/x.png"
     assert body["u1"]["is_banned"] is False
     assert body["u1"]["ai_enabled"] is False
-    assert body["u1"]["admin_intervening"] is True
 
     # user2: empty metadata -> falls back to profile display_name/avatar; profile says banned;
-    # no settings row -> ai_enabled defaults True, admin_intervening defaults False.
+    # no settings row -> ai_enabled defaults True.
     assert body["u2"]["display_name"] == "Bobby"
     assert body["u2"]["avatar_url"] == "http://b/y.png"
     assert body["u2"]["is_banned"] is True
     assert body["u2"]["ai_enabled"] is True
-    assert body["u2"]["admin_intervening"] is False
 
 
 async def test_get_all_users_prefers_custom_avatar_over_provider_avatar(
@@ -342,108 +339,6 @@ async def test_get_all_users_exception_returns_500(client, admin_user, fake_supa
     assert resp.status_code == 500
     # Audit SEC-6: the exception text stays in the logs, not the response.
     assert resp.json()["detail"] == "Failed to load users"
-
-
-# ===========================================================================
-# PUT /admin/users/{user_id}/profile
-# ===========================================================================
-
-
-async def test_update_user_profile_with_both_fields(client, admin_user, fake_supabase, patch_supabase, monkeypatch):
-    admin_user(user_id="admin-1", email="admin@example.com", ip="9.9.9.9")
-    patch_supabase("core.connector", admin=fake_supabase)
-    mock_audit = MagicMock()
-    monkeypatch.setattr(admin_users, "write_audit", mock_audit)
-
-    resp = await client.put(
-        "/admin/users/target-user/profile",
-        json={"display_name": "New Name", "avatar_url": "http://cdn/avatar.png"},
-    )
-
-    assert resp.status_code == 200
-    assert resp.json() == {"message": "User profile updated successfully"}
-    upsert_call = fake_supabase.table.return_value.upsert.call_args[0][0]
-    assert upsert_call["id"] == "target-user"
-    assert upsert_call["display_name"] == "New Name"
-    assert upsert_call["avatar_url"] == "http://cdn/avatar.png"
-    mock_audit.assert_called_once_with("admin-1", "admin@example.com", "user.profile_update", "target-user", "9.9.9.9")
-
-
-async def test_update_user_profile_no_fields_provided_omits_optional_keys(
-    client, admin_user, fake_supabase, patch_supabase, monkeypatch
-):
-    admin_user()
-    patch_supabase("core.connector", admin=fake_supabase)
-    monkeypatch.setattr(admin_users, "write_audit", MagicMock())
-
-    resp = await client.put("/admin/users/target-user/profile", json={})
-
-    assert resp.status_code == 200
-    upsert_call = fake_supabase.table.return_value.upsert.call_args[0][0]
-    assert set(upsert_call.keys()) == {"id", "updated_at"}
-
-
-async def test_update_user_profile_requires_admin(client):
-    resp = await client.put("/admin/users/target-user/profile", json={"display_name": "X"})
-    assert resp.status_code == 401
-
-
-# ===========================================================================
-# POST /admin/users/{user_id}/avatar
-# ===========================================================================
-
-
-async def test_upload_user_avatar_storage_success(
-    client, admin_user, fake_supabase, patch_supabase, monkeypatch, fake_media
-):
-    admin_user()
-    patch_supabase("core.connector", admin=fake_supabase)
-    monkeypatch.setattr(admin_users, "write_audit", MagicMock())
-
-    resp = await client.post(
-        "/admin/users/target-user/avatar",
-        files={"avatar": ("photo.png", PNG_BYTES, "image/png")},
-    )
-
-    assert resp.status_code == 200
-    fake_media.put.assert_called_once()
-    key, body_bytes, _ = fake_media.put.call_args.args
-    # SPEC-108: under `avatars/<user>/`, the prefix account deletion purges.
-    assert key.startswith("avatars/target-user/")
-    assert body_bytes == PNG_BYTES
-    body = resp.json()
-    assert body["avatar_url"] == f"https://media.example.test/{key}"
-    assert body["message"] == "Avatar uploaded successfully"
-    # The profile row keeps the key; it is resolved whenever it is served.
-    upserted = fake_supabase.table.return_value.upsert.call_args.args[0]
-    assert upserted["avatar_url"] == key
-
-
-async def test_upload_user_avatar_storage_failure_falls_back_to_base64(
-    client, admin_user, fake_supabase, patch_supabase, monkeypatch, fake_media
-):
-    admin_user()
-    patch_supabase("core.connector", admin=fake_supabase)
-    monkeypatch.setattr(admin_users, "write_audit", MagicMock())
-    fake_media.put.side_effect = Exception("storage unavailable")
-
-    resp = await client.post(
-        "/admin/users/target-user/avatar",
-        files={"avatar": ("photo.png", PNG_BYTES, "image/png")},
-    )
-
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["message"] == "Avatar uploaded (base64)"
-    assert body["avatar_url"].startswith("data:image/png;base64,")
-
-
-async def test_upload_user_avatar_requires_admin(client):
-    resp = await client.post(
-        "/admin/users/target-user/avatar",
-        files={"avatar": ("photo.png", PNG_BYTES, "image/png")},
-    )
-    assert resp.status_code == 401
 
 
 # ===========================================================================
@@ -718,7 +613,7 @@ def _chats_tables(profiles=None, settings=None, messages=None):
     )
 
 
-async def test_get_all_chats_marks_unread_when_last_message_from_human(
+async def test_get_all_chats_returns_read_only_summary(
     client, admin_user, fake_supabase, patch_supabase, monkeypatch
 ):
     admin_user()
@@ -756,21 +651,17 @@ async def test_get_all_chats_marks_unread_when_last_message_from_human(
     assert chat["display_name"] == "Profile Name"
     assert chat["message_count"] == 2
     assert chat["last_role"] == "human"
-    assert chat["unread"] is True
-    # SPEC-046 #39: HITL fields present, defaulted (no chat_settings row).
     assert chat["ai_enabled"] is True
-    assert chat["admin_intervening"] is False
 
 
-async def test_get_all_chats_includes_hitl_status_and_last_activity(
+async def test_get_all_chats_includes_ai_status_and_last_activity(
     client, admin_user, fake_supabase, patch_supabase, monkeypatch
 ):
-    """SPEC-046: a paused conversation reports ai_enabled=false /
-    admin_intervening=true, and last_activity is the newest message's timestamp."""
+    """Read-only inbox reports ai_enabled and last_activity."""
     admin_user()
     patch_supabase("core.connector", admin=fake_supabase)
     fake_supabase.table.side_effect = _chats_tables(
-        settings=[{"user_id": "user-a", "ai_enabled": False, "admin_intervening": True}],
+        settings=[{"user_id": "user-a", "ai_enabled": False}],
     )
     timestamps = [
         {"user_id": "user-a", "created_at": "2026-09-09T12:00:00Z"},
@@ -793,7 +684,6 @@ async def test_get_all_chats_includes_hitl_status_and_last_activity(
     assert resp.status_code == 200
     chat = resp.json()[0]
     assert chat["ai_enabled"] is False
-    assert chat["admin_intervening"] is True
     assert chat["last_activity"] == "2026-09-09T12:00:00Z"
 
 
@@ -860,7 +750,7 @@ async def test_get_all_chats_prefers_custom_avatar_over_provider_avatar(
     assert resp.json()[0]["avatar_url"] == "http://cdn/uploaded.png"
 
 
-async def test_get_all_chats_not_unread_when_last_message_from_ai(
+async def test_get_all_chats_defaults_unknown_user_when_no_profile(
     client, admin_user, fake_supabase, patch_supabase, monkeypatch
 ):
     admin_user()
@@ -885,7 +775,7 @@ async def test_get_all_chats_not_unread_when_last_message_from_ai(
 
     assert resp.status_code == 200
     chat = resp.json()[0]
-    assert chat["unread"] is False
+    assert chat["last_role"] == "ai"
     assert chat["display_name"] == "Unknown user"  # no user/profile match at all
 
 
@@ -908,7 +798,7 @@ async def test_get_all_chats_enrichment_failure_falls_back_gracefully(
     chat = resp.json()[0]
     assert chat["user_id"] == "user-c"
     assert chat["display_name"] == "Unknown user"
-    assert chat["unread"] is True
+    assert chat["last_role"] == "human"
 
 
 async def test_get_all_chats_requires_admin(client):
@@ -949,29 +839,4 @@ async def test_get_user_chat_defaults(client, admin_user, monkeypatch):
 
 async def test_get_user_chat_requires_admin(client):
     resp = await client.get("/admin/chats/user-x")
-    assert resp.status_code == 401
-
-
-# ===========================================================================
-# POST /admin/chats/{user_id}/message
-# ===========================================================================
-
-
-async def test_admin_send_message_success(client, admin_user, monkeypatch):
-    admin_user(user_id="admin-1", email="admin@example.com", ip="3.3.3.3")
-    mock_add_message = MagicMock()
-    monkeypatch.setattr(conversation_memory, "add_message", mock_add_message)
-    mock_audit = MagicMock()
-    monkeypatch.setattr(admin_chats, "write_audit", mock_audit)
-
-    resp = await client.post("/admin/chats/user-x/message", json={"message": "Hi from the seller"})
-
-    assert resp.status_code == 200
-    assert resp.json() == {"message": "Message sent successfully"}
-    mock_add_message.assert_called_once_with("user-x", "ai", "Hi from the seller", source="admin")
-    mock_audit.assert_called_once_with("admin-1", "admin@example.com", "chat.message", "user-x", "3.3.3.3")
-
-
-async def test_admin_send_message_requires_admin(client):
-    resp = await client.post("/admin/chats/user-x/message", json={"message": "hi"})
     assert resp.status_code == 401

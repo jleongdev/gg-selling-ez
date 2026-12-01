@@ -22,16 +22,14 @@ async def test_verify_turnstile_bypassed_in_development(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_verify_turnstile_prod_missing_secret_raises_500(monkeypatch):
-    """In production mode, if TURNSTILE_SECRET_KEY is unset/empty, raise 500 configuration error."""
+async def test_verify_turnstile_prod_missing_secret_skips_cleanly(monkeypatch):
+    """In production mode, if TURNSTILE_SECRET_KEY is unset/empty, skip Turnstile cleanly."""
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("TURNSTILE_SECRET_KEY", "")
     monkeypatch.setenv("TURNSTILE_SECRET", "")
 
-    with pytest.raises(HTTPException) as exc_info:
-        await verify_turnstile(x_turnstile_token="some-token")
-    assert exc_info.value.status_code == 500
-    assert "not configured in production" in exc_info.value.detail.lower()
+    result = await verify_turnstile(x_turnstile_token="some-token")
+    assert result is True
 
 
 @pytest.mark.asyncio

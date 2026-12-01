@@ -74,7 +74,7 @@ COD_TRANSFER_KEYWORDS = (
 # answered with the caveat alone, leaving the buyer no idea Terry was coming.
 FCFS_CAVEAT = (
     " Tell the buyer BOTH of these, in your own words and in their language: "
-    "(1) Terry will take over from here and sort the COD out with them directly; "
+    "(1) the seller or support team will follow up directly to arrange the COD meet-up; "
     "(2) items here are FIRST COME FIRST SERVED — nothing is reserved by talking about it, "
     "only a PAID order holds the item, so if someone else pays before the meet-up happens, "
     "that arrangement is off."
@@ -95,14 +95,14 @@ def _is_cod_transfer(reason: str, summary: str = "") -> bool:
 @tool
 async def transfer_to_human(reason: str, summary: str = "") -> str:
     """
-    Transfer this conversation to Terry (the human seller/admin).
+    Transfer this conversation to the seller or human support team.
     Use this tool when:
     1. The user asks to speak with a real person, human, seller, or manager.
     2. You cannot resolve the user's inquiry, or there is a dispute, conflict, or complaint.
     3. Negotiation has reached an impasse and cannot continue.
     4. You are unable to continue or handle the user's specific request.
     5. The user wants cash on delivery (COD), a meet-up, self-collect, or to pay cash on
-       arrival. The app cannot do any of those — only Terry can arrange them.
+       arrival. The app cannot do any of those — only the seller can arrange them.
 
     Args:
         reason: Why the chat is being transferred (e.g. "Customer requested human seller",
@@ -129,7 +129,7 @@ async def transfer_to_human(reason: str, summary: str = "") -> str:
     # it in the transcript above the farewell the agent is still composing, and
     # sent it to the buyer mid-stream — where a push into the live message list
     # makes the AI SDK re-append the whole reply. It goes out after the reply.
-    pending_handoff.set("--- The AI has transferred the chat to Terry (human seller) who will take over shortly ---")
+    pending_handoff.set("--- The AI has transferred the chat to the seller / support team ---")
 
     # 3. Fetch user email & send email alert to admin
     try:
@@ -154,8 +154,8 @@ async def transfer_to_human(reason: str, summary: str = "") -> str:
         logger.warning(f"Failed to send human transfer email alert: {e}")
 
     handoff = (
-        "I have transferred our chat to Terry (our human seller) and sent him an alert. "
-        "He will reply to you directly right here in the chat shortly!"
+        "I have escalated your request to the seller and our support team. "
+        "They will follow up with you shortly!"
     )
     # Only for a meet-up: on a dispute or a plain "I want a human" the caveat is
     # noise, and noise in a tool result is the thing that makes models ignore it.
@@ -202,7 +202,7 @@ You have direct access to domain tools to assist buyers:
 5. `evaluate_offer`: To verify buyer price offers against minimum floor price guardrails.
 6. `assess_discount_eligibility`: To evaluate buyer reasons for custom discounts.
 7. `web_search`: To search external market benchmarks when additional context is needed.
-8. `transfer_to_human`: To transfer the chat to Terry (the human seller) if requested, if you are unable to help, or if the buyer wants cash on delivery (COD) or a physical meet-up.
+8. `transfer_to_human`: To escalate the chat to the seller / support team if requested, if you are unable to help, or if the buyer wants cash on delivery (COD) or a physical meet-up.
 
 YOUR ROLE:
 - Talk to the user in your persona (gg-selling-ez).

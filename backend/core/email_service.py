@@ -81,7 +81,7 @@ def send_email_raw(to_email: str, subject: str, html_content: str) -> bool:
 def _send_email_via_smtp(to_email: str, subject: str, html_content: str) -> bool:
     """Deliver an email to the local dev SMTP sink (Mailpit)."""
     message = EmailMessage()
-    message["From"] = SMTP_FROM or RESEND_FORWARD_FROM or "gg-selling-ez <noreply@negolah.my>"
+    message["From"] = SMTP_FROM or RESEND_FORWARD_FROM or "gg-selling-ez <noreply@gg-selling-ez.local>"
     message["To"] = to_email
     message["Subject"] = subject
     message.set_content(html_content, subtype="html")
@@ -270,7 +270,7 @@ def send_unread_digest_email(
 
 def send_human_transfer_alert(user_id: str, reason: str, user_email: str = None, summary: str = None) -> bool:
     """Send an urgent alert to the admin/seller when an AI chat is transferred to human."""
-    admin_email = ADMIN_NOTIFY_EMAIL or "terry@negolah.my"
+    admin_email = ADMIN_NOTIFY_EMAIL or ""
     user_display = user_email or user_id
     subject = f"Action needed: chat handed to you — {user_display}"
     console_chat_url = f"{FRONTEND_URL}/_console/chats?user={user_id}"

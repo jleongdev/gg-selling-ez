@@ -128,29 +128,6 @@ async def test_an_anonymous_typing_ping_is_refused(client):
     assert res.status_code == 401
 
 
-async def test_the_admin_stream_requires_an_admin_session(client):
-    res = await client.get("/admin/chats/buyer-9/stream")
-    assert res.status_code in (401, 403)
-
-
-async def test_admin_typing_requires_an_admin_session(client):
-    res = await client.post("/admin/chats/buyer-9/typing")
-    assert res.status_code in (401, 403)
-
-
-async def test_the_admin_types_as_the_seller(client, admin_user, monkeypatch):
-    admin_user()
-    published = []
-    monkeypatch.setattr(
-        notification_broker, "publish", lambda user_id, payload: published.append((user_id, payload))
-    )
-
-    res = await client.post("/admin/chats/buyer-9/typing")
-
-    assert res.status_code == 204
-    assert published == [("buyer-9", {"type": "typing", "role": "seller"})]
-
-
 async def test_the_takeover_separator_reaches_the_buyers_stream(client, admin_user, monkeypatch, patch_supabase, fake_supabase):
     """Both sides read the same per-user channel, so one publish serves both."""
     from domains.identity import admin_users

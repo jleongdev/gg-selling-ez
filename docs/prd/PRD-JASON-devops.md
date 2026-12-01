@@ -9,7 +9,7 @@
 ## 1. Objective
 
 Deploy EX's frontend and the FastAPI backend (with Jackson's Telegram webhook) on Vercel.
-Provision Cloudflare R2 storage, create the Telegram bot, store all secrets in Infisical Cloud, and configure `.github/workflows/ci.yml` so live selling runs smoothly from Dec 5 to Dec 7.
+Provision Cloudflare R2 storage, store R2 secrets in Infisical Cloud, and configure `.github/workflows/ci.yml` so live selling runs smoothly from Dec 5 to Dec 7.
 
 ---
 
@@ -61,21 +61,21 @@ Create a fast PR check workflow in `.github/workflows/ci.yml`:
 
 | Day | Deliverable | Done Criteria |
 | --- | --- | --- |
-| **Day 1 (Dec 2)** | Provision Cloudflare R2 + Telegram bot + Infisical `/Backend` (`dev` & `prod`), create Vercel projects (`backend/`, `frontend/`), and test `/health` and `/ready` | Backend is live on HTTPS; Jackson and EX have R2 and Telegram secrets in Infisical `dev` |
+| **Day 1 (Dec 2)** | Provision Cloudflare R2 + Infisical R2 secrets (`dev` & `prod`), create Vercel projects (`backend/`, `frontend/`), and test `/health` and `/ready` | Backend is live on HTTPS; EX and Jackson have R2 secrets in Infisical `dev` |
 | **Day 2 (Dec 3)** | Write `.github/workflows/ci.yml` and point Telegram (`setWebhook`) and Stripe webhooks to the Vercel backend URL | PR checks pass; Telegram and Stripe webhooks work on live HTTPS |
 | **Day 3 (Dec 4)** | Verify CORS, cookies (`nl_sid`, `nl_csrf`, `admin_sid`, `csrf_token`), SSE streaming, and both storefront + admin `*.vercel.app` URLs | **Code Freeze**; production stack is ready for Dec 5 to Dec 7 live selling |
 
 ---
 
-## 5. Setup Tutorial: Cloudflare R2, Telegram Bot, and Infisical Secrets
+## 5. Setup Tutorial: Cloudflare R2 and Infisical Secrets
 
-Follow these steps to set up image storage, Telegram bot credentials, and Infisical secrets.
+Follow these steps to set up image storage and store R2 secrets in Infisical.
+`TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` are already set in Infisical (`dev` and `prod`).
 
 ### Prerequisites
 
 Make sure you have these accounts and tools before you start:
 - A Cloudflare account with **R2 Object Storage** enabled.
-- A Telegram account.
 - Access to the team's Infisical Cloud project.
 - The `infisical` CLI installed (run `./scripts/setup.sh` or `.\scripts\setup.ps1` once).
 
@@ -123,29 +123,10 @@ Use separate buckets for `dev` and `prod` so test uploads never mix with live st
 | `R2_BUCKET` | `gg-selling-ez-media-dev` | `gg-selling-ez-media` |
 | `MEDIA_CDN_URL` | `https://pub-<dev-id>.r2.dev` | `https://pub-<prod-id>.r2.dev` |
 
-### 5.2 Create the Telegram Bot and Webhook Secret
+### 5.2 Register the Telegram Webhook (After Vercel Backend Deploys)
 
-Create two bots if possible: one for `dev` testing and one for `prod` live selling.
-
-1. **Create a bot with BotFather:**
-   - Open Telegram and start a chat with `@BotFather`.
-   - Send `/newbot`.
-   - Enter a display name (for example, `gg-selling-ez Seller Bot`).
-   - Enter a unique username that ends in `bot` (for example, `gg_selling_ez_bot`).
-   - Copy the HTTP API token → `TELEGRAM_BOT_TOKEN`.
-2. **Generate a 32-byte hex webhook secret (`TELEGRAM_WEBHOOK_SECRET`):**
-
-```bash
-# macOS / Linux
-openssl rand -hex 32
-```
-
-```powershell
-# Windows PowerShell
--join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
-```
-
-3. **Register the Telegram webhook (after Vercel backend deploys):**
+`TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` are already in Infisical `/Backend`.
+Run this command once the Vercel backend is live:
 
 ```bash
 curl -X POST "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
@@ -156,13 +137,13 @@ curl -X POST "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
   }'
 ```
 
-4. **Verify Telegram accepted the webhook:**
+Verify Telegram accepted the webhook:
 
 ```bash
 curl "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getWebhookInfo"
 ```
 
-### 5.3 Store Secrets in Infisical Cloud and Sync to Vercel
+### 5.3 Store R2 Secrets in Infisical Cloud and Sync to Vercel
 
 Run all Infisical commands from the repository root so `.infisical.yaml` selects the project automatically.
 
@@ -172,7 +153,7 @@ Run all Infisical commands from the repository root so `.infisical.yaml` selects
 infisical login
 ```
 
-2. **Set `dev` secrets (`/Backend`):**
+2. **Set `dev` R2 secrets (`/Backend`):**
 
 ```bash
 infisical secrets set --env=dev --path=/Backend \
@@ -180,12 +161,10 @@ infisical secrets set --env=dev --path=/Backend \
   R2_ACCESS_KEY_ID="<dev-r2-access-key-id>" \
   R2_SECRET_ACCESS_KEY="<dev-r2-secret-access-key>" \
   R2_BUCKET="gg-selling-ez-media-dev" \
-  MEDIA_CDN_URL="https://pub-<dev-id>.r2.dev" \
-  TELEGRAM_BOT_TOKEN="<dev-telegram-bot-token>" \
-  TELEGRAM_WEBHOOK_SECRET="<dev-webhook-secret>"
+  MEDIA_CDN_URL="https://pub-<dev-id>.r2.dev"
 ```
 
-3. **Set `prod` secrets (`/Backend`):**
+3. **Set `prod` R2 secrets (`/Backend`):**
 
 ```bash
 infisical secrets set --env=prod --path=/Backend \
@@ -193,9 +172,7 @@ infisical secrets set --env=prod --path=/Backend \
   R2_ACCESS_KEY_ID="<prod-r2-access-key-id>" \
   R2_SECRET_ACCESS_KEY="<prod-r2-secret-access-key>" \
   R2_BUCKET="gg-selling-ez-media" \
-  MEDIA_CDN_URL="https://pub-<prod-id>.r2.dev" \
-  TELEGRAM_BOT_TOKEN="<prod-telegram-bot-token>" \
-  TELEGRAM_WEBHOOK_SECRET="<prod-webhook-secret>"
+  MEDIA_CDN_URL="https://pub-<prod-id>.r2.dev"
 ```
 
 4. **Verify secret injection:**

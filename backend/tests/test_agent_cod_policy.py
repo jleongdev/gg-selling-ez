@@ -37,10 +37,10 @@ def test_persona_refuses_cash_on_delivery():
     assert "cod" in PERSONA
 
 
-def test_persona_hands_cod_to_terry():
+def test_persona_hands_cod_to_seller():
     """Refusing is only half an answer — the buyer has to be given the route."""
     assert "transfer_to_human" in POLICY
-    assert "terry" in POLICY
+    assert "seller" in POLICY
 
 
 def test_persona_states_first_come_first_served():
@@ -100,7 +100,7 @@ async def test_cod_transfer_disables_ai_and_alerts_terry(monkeypatch):
         }
     )
 
-    assert "transferred" in result.lower()
+    assert "escalated" in result.lower()
     upserted = fake_supabase.table.return_value.upsert.call_args[0][0]
     assert upserted["ai_enabled"] is False
     assert upserted["admin_intervening"] is True

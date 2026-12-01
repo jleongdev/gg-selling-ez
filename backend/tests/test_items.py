@@ -766,7 +766,7 @@ def test_items_updated_at_migration_is_a_trigger_and_publishes_no_secret_column(
     from pathlib import Path
 
     sql = (
-        Path(__file__).resolve().parents[2] / "supabase" / "migrations" / "20261027000000_items_updated_at.sql"
+        Path(__file__).resolve().parents[2] / "supabase" / "migrations" / "20261202000000_initial_schema.sql"
     ).read_text()
     grant = sql[sql.index("grant select") :].split(";")[0]
 

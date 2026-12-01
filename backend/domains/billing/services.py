@@ -121,7 +121,7 @@ class BillingService:
         """({status: count}, raw rows) over all orders, for the admin summary."""
         client = supabase_client or admin_supabase
         try:
-            rows = fetch_all(lambda: client.table("orders").select("status, amount").order("id"))
+            rows = fetch_all(lambda: client.table("orders").select("status, amount, seller_payout_status").order("id"))
         except Exception:
             return {}, []
         counts: dict[str, int] = {}

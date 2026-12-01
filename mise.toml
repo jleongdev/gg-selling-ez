@@ -199,20 +199,6 @@ description = "BREAK-GLASS: apply Supabase migrations to production by hand (CI 
 dir = "backend"
 run = "infisical run --env=prod --path=/Backend -- uv run python scripts/run_migrations.py"
 
-# SPEC-098. Read-only: reports whether any account's chat history exists ONLY in
-# the retired `conversations` table. Run this against staging AND production and
-# read the output BEFORE merging the retirement migration. Exits 1 if anything
-# needs a human.
-[tasks."db:verify:conversations"]
-description = "SPEC-098: read-only check that public.conversations is safe to retire (staging)"
-dir = "backend"
-run = "infisical run --env=dev --path=/Backend -- uv run python scripts/verify_conversations_retirement.py"
-
-[tasks."db:verify:conversations:prod"]
-description = "SPEC-098: read-only check that public.conversations is safe to retire (production)"
-dir = "backend"
-run = "infisical run --env=prod --path=/Backend -- uv run python scripts/verify_conversations_retirement.py"
-
 [tasks."db:validate"]
 description = "SPEC-096: check migration filenames and version uniqueness (what CI runs on a PR)"
 dir = "backend"
@@ -223,96 +209,12 @@ description = "Re-export docs/api/openapi.json from the FastAPI app"
 dir = "backend"
 run = "uv run python -m scripts.docs_tools openapi"
 
-# SPEC-074 Phase 2: the dev variant of this task was retired — dev no longer
-# carries RESEND_API_KEY (mail goes to Mailpit), so there is nothing for the
-# Resend diagnostic to inspect outside production.
-[tasks."email:diagnose:prod"]
-description = "SPEC-048: report why receipts may not send — env, Resend domain status, recent sends (prod)"
-dir = "backend"
-run = "infisical run --env=prod --path=/Backend -- uv run python scripts/diagnose_resend.py"
-
-[tasks."cdn:sync:staging"]
-description = "Synchronize email branding icons to the staging media CDN (R2)"
-dir = "backend"
-run = "infisical run --env=dev --path=/Backend -- uv run python scripts/sync_cdn_assets.py"
-
-[tasks."cdn:sync:prod"]
-description = "Synchronize email branding icons to the production media CDN (R2)"
-dir = "backend"
-run = "infisical run --env=prod --path=/Backend -- uv run python scripts/sync_cdn_assets.py"
-
-[tasks."cdn:sync"]
-description = "Synchronize email branding icons to both staging and production CDNs"
-depends = ["cdn:sync:staging", "cdn:sync:prod"]
-
-# SPEC-045: the demo walkthrough video is served from a zero-egress Cloudflare R2
-# bucket (media.negolah.my), NOT Supabase Storage. Release files live outside the
-# repo at ~/Desktop/gg-selling-ez-media/dist (override with MEDIA_SOURCE_DIR). Auth is
-# your local `wrangler login` — no token or Infisical secret. Rare manual op.
-[tasks."media:sync"]
-description = "Upload the optimized demo media to Cloudflare R2 (needs `wrangler login`)"
-dir = "frontend"
-run = "node scripts/sync-media-r2.mjs"
-
-# ADR-0031: the homepage intro is a Remotion project in video/. Renders land in
-# the media folder outside the repo; publish them with `mise run media:sync`.
-[tasks."video:studio"]
-description = "Open Remotion Studio to preview and edit the intro video"
-dir = "video"
-run = "bun install --frozen-lockfile && bunx remotion studio"
-
-[tasks."video:still"]
-description = "Render one storyboard still per scene into video/out/stills"
-dir = "video"
-run = "bun run stills"
-
-[tasks."video:render"]
-description = "Render intro.mp4 + intro.jpg into ~/Desktop/gg-selling-ez-media/dist"
-dir = "video"
-run = "bun run render"
-
-[tasks."sentry:info"]
-description = "Verify Sentry CLI configuration and authentication"
-dir = "frontend"
-run = "infisical run --env=prod --path=/Frontend -- bun x @sentry/cli info"
-
-[tasks."sentry:projects"]
-description = "List all Sentry projects via Sentry CLI"
-dir = "frontend"
-run = "infisical run --env=prod --path=/Frontend -- bun x @sentry/cli projects list"
-
-[tasks."sentry:releases"]
-description = "List Sentry releases via Sentry CLI"
-dir = "frontend"
-run = "infisical run --env=prod --path=/Frontend -- bun x @sentry/cli releases list"
-
-[tasks."sentry:verify"]
-description = "Emit test telemetry across all 7 Sentry pillars (Traces, Logs, Metrics, Errors, Profiles, Replays, Releases)"
-dir = "backend"
-run = "infisical run --env=prod --path=/Backend -- uv run python scripts/verify_sentry_all.py"
-
-
-# SPEC-029 one-off migration. Uploads used to be written to `avatar_url`, the
-# same key Supabase re-syncs from Google on every OAuth sign-in. Run the dry run
-# first — it prints every user it would touch. Swap --env=prod for --env=dev to
-# rehearse against staging.
-[tasks."avatars:backfill"]
-description = "Dry run: report self-uploaded avatars still needing the move to custom_avatar_url"
-dir = "backend"
-run = "infisical run --env=prod --path=/Backend -- uv run python scripts/backfill_custom_avatar.py"
-
-[tasks."avatars:backfill:apply"]
-description = "Move self-uploaded avatars to custom_avatar_url so an OAuth sign-in can no longer overwrite them (writes)"
-dir = "backend"
-run = "infisical run --env=prod --path=/Backend -- uv run python scripts/backfill_custom_avatar.py --apply"
-
 # SPEC-059: replays the golden negotiation scenarios against a real model and
 # reports pass rate per category next to tokens, latency and RM cost. Costs money
 # and takes minutes, so it is deliberately NOT part of `mise run test` — run it
 # when the persona, the tools or the model changes.
 #   mise run eval:agent
-#   mise run eval:agent -- --provider local                  # SPEC-083: score the M5
-#   mise run eval:agent -- --model gemini-3.8-flash-lite     # is cheaper good enough?
+#   mise run eval:agent -- --model ilmu-v3.1
 #   mise run eval:agent -- --category confidentiality --repeat 3
 [tasks."eval:agent"]
 description = "SPEC-059: score the seller agent's quality, tokens, latency and cost"
