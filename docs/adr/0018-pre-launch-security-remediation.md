@@ -1,7 +1,6 @@
 # ADR-0018: Pre-Launch Security Remediation — Trust Boundaries an Audit Found Open
 
 - Status: Accepted
-- Date: 2026-09-10
 
 ## Context
 

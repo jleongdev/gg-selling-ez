@@ -3,7 +3,6 @@ id: SPEC-088
 title: Payment Links Must Be Server-Issued
 status: complete
 priority: high
-created: 2026-09-15
 tags: [security, payment, agent, chat]
 assigned: agent
 ---

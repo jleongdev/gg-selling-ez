@@ -1,7 +1,6 @@
 # ADR-0032: The origin authenticates our Cloudflare zone with a secret header
 
 - Status: Accepted
-- Date: 2026-10-07
 - Relates to: SPEC-104; amends ADR-0025 (origin lockdown)
 
 ## Context

@@ -142,6 +142,10 @@ class OrderStatusUpdate(BaseModel):
     status: str  # pending_info, confirmed, shipped, delivered
 
 
+class PayoutStatusUpdate(BaseModel):
+    status: str = "paid"  # pending, paid
+
+
 class OrderUpdate(BaseModel):
     item_name: str | None = None
     amount: float | None = None

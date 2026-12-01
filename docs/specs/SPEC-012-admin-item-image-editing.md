@@ -3,7 +3,6 @@ id: SPEC-012
 title: Admin Item Image Editing
 status: complete
 priority: high
-created: 2026-09-05
 tags: [frontend, backend, admin, items, storage]
 ---
 

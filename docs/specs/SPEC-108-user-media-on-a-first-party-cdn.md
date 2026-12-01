@@ -3,7 +3,6 @@ id: SPEC-108
 title: User Media Is Served from a First-Party CDN and Stored as Keys
 status: in-progress
 priority: high
-created: 2026-10-14
 tags: [media, storage, security, catalog, identity, bff]
 assigned: agent
 ---

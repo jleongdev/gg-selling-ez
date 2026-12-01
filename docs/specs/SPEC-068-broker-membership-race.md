@@ -3,7 +3,6 @@ id: SPEC-068
 title: A Live Stream Attached To A Channel Nobody Publishes To
 status: complete
 priority: high
-created: 2026-09-10
 tags: [chat, notifications, backend, sse, concurrency]
 assigned: agent
 ---

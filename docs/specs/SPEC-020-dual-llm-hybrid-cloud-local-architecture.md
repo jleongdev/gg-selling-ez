@@ -3,13 +3,12 @@ id: SPEC-020
 title: Dual LLM Hybrid Cloud + Local Edge Architecture & Concurrency Load Balancer
 status: complete
 priority: high
-created: 2026-09-05
 tags: [backend, ai, negotiation, load-balancer, hybrid-cloud, edge-inference, concurrency]
 assigned: agent
 ---
 
 # Context & Objectives
-Nego-Lah's production deployment runs the frontend as a Nuxt 4 SPA on **Cloudflare Pages**, the API on **AWS Lightsail** (FastAPI + Redis + Caddy), and leverages a self-hosted `Qwen3.6-35B-A3B-4bit` vision-language model running on an Apple Silicon M5 MacBook Pro (32GB Unified Memory) exposed via a Cloudflare Tunnel (`https://llm.negolah.my`).
+gg-selling-ez's production deployment runs the frontend as a Nuxt 4 SPA on **Cloudflare Pages**, the API on **AWS Lightsail** (FastAPI + Redis + Caddy), and leverages a self-hosted `Qwen3.6-35B-A3B-4bit` vision-language model running on an Apple Silicon M5 MacBook Pro (32GB Unified Memory) exposed via a Cloudflare Tunnel (`https://llm.negolah.my`).
 
 For portfolio demonstration and testing (with up to 20 simultaneous users), the Apple M5 laptop can comfortably handle **1 active generation stream** at full speed (~50-70 t/s) with zero thermal or unified memory pressure. Running unbatched parallel streams on Apple Silicon saturates GPU bandwidth and degrades latency to single-digit tokens/second.
 

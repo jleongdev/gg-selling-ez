@@ -3,7 +3,6 @@ id: SPEC-087
 title: Replay Tool Calls in Agent History
 status: complete
 priority: high
-created: 2026-09-15
 tags: [agent, memory, llm, negotiation]
 assigned: agent
 ---

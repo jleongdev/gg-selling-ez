@@ -2,32 +2,29 @@
 
 ## Supported Versions
 
-Only the latest deployment of Nego-Lah in production (`https://negolah.my` and `https://api.negolah.my`) is supported with security updates.
+Security updates apply only to the latest `gg-selling-ez` deployment on Vercel.
 
-| Target / Component | Supported |
-| :--- | :--- |
-| Production Frontend (`https://negolah.my`) | :white_check_mark: |
-| Production API (`https://api.negolah.my`) | :white_check_mark: |
-| Local / Development Builds | :x: |
+| Component | Supported |
+| --- | --- |
+| Production Storefront (Vercel) | Yes |
+| Production Admin Console (Vercel) | Yes |
+| Production FastAPI Backend and Telegram Webhook (Vercel) | Yes |
+| Local Development Builds | No |
 
 ## Reporting a Vulnerability
 
-We take the security of Nego-Lah and our users very seriously. If you have found a security vulnerability, please disclose it responsibly:
+Do not open a public GitHub issue for a security bug.
+Send a private report to [terryong30@gmail.com](mailto:terryong30@gmail.com).
 
-- **Primary Contact:** [terryong30@gmail.com](mailto:terryong30@gmail.com)
-- **Secondary Contact:** [support@negolah.my](mailto:support@negolah.my)
-- **Security.txt:** [https://negolah.my/.well-known/security.txt](https://negolah.my/.well-known/security.txt)
+Include these details in your report:
+1. Vulnerability type (for example: XSS, CSRF, auth bypass, SQL injection, or floor-price leak).
+2. Exact steps or a proof-of-concept to reproduce the bug.
+3. Affected endpoints or components and potential impact.
+4. Any suggested fix.
 
-Please include the following information in your report:
+## Response Targets
 
-1. Type of vulnerability (e.g., XSS, CSRF, authentication bypass, SQL injection, information disclosure).
-2. Step-by-step instructions or proof-of-concept (PoC) to reproduce the issue.
-3. Potential impact and affected endpoints or components.
-4. Any suggested mitigations or patches.
-
-### Vulnerability Handling & Response SLA
-
-- **Acknowledgment:** Within 24-48 hours of receipt.
-- **Triage & Severity Assessment:** Within 72 hours.
-- **Remediation & Patch Deployment:** Critical/High issues will be addressed within 7 days.
-- **Public Disclosure:** We ask that you do not disclose any vulnerability publicly or to third parties until a fix has been deployed and verified.
+- **Acknowledgment:** Within 48 hours.
+- **Triage:** Within 72 hours.
+- **Fix:** Within 7 days for high or critical issues.
+- **Disclosure:** Keep the issue private until a fix is live.

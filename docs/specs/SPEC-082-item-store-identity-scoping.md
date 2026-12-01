@@ -3,7 +3,6 @@ id: SPEC-082
 title: Item Store Identity Scoping
 status: complete
 priority: high
-created: 2026-09-15
 tags: [frontend, security, pricing, auth]
 assigned: agent
 ---

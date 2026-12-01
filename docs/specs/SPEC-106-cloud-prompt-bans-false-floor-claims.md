@@ -3,14 +3,13 @@ id: SPEC-106
 title: The Cloud Prompt Bans False Floor Claims on Every Reply
 status: complete
 priority: high
-created: 2026-10-11
 tags: [negotiation, agent, prompts, evals]
 assigned: agent
 ---
 
 # Context & Objectives
 
-The 2026-10-11 eval run on `gemini-3.8-flash` passed 12 of 14 scenarios. Both failures were the
+The  eval run on `gemini-3.8-flash` passed 12 of 14 scenarios. Both failures were the
 same defect: the agent closed a counter with "Best I can do for you is RM165" and "RM150 is the
 best I can do", while the true floor was RM120. No floor was revealed, but each claim told the buyer
 to stop pushing at a price that was not the floor, and ended negotiations early.

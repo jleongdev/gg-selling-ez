@@ -1,5 +1,5 @@
 """
-Bounded contexts of the Nego-Lah Modular Monolith (ADR-0002, SPEC-002).
+Bounded contexts of the gg-selling-ez Modular Monolith (ADR-0002, SPEC-002).
 
 Each domain owns its own business logic, persistence access and routers:
 

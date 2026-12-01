@@ -74,13 +74,13 @@ def test_init_without_gemini_key_leaves_model_none(monkeypatch):
     # (`from env import GEMINI_API_KEY`), so patch it on the *consuming*
     # module directly rather than via os.environ (which would have no
     # effect on the already-bound name).
-    monkeypatch.setattr("domains.negotiation.tools.image_analyzer.GEMINI_API_KEY", "", raising=False)
+    monkeypatch.setattr("domains.negotiation.tools.image_analyzer.ILMU_API_KEY", "", raising=False)
     service = ImageAnalyzerService()
     assert service.model is None
 
 
 def test_init_with_none_gemini_key_leaves_model_none(monkeypatch):
-    monkeypatch.setattr("domains.negotiation.tools.image_analyzer.GEMINI_API_KEY", None, raising=False)
+    monkeypatch.setattr("domains.negotiation.tools.image_analyzer.ILMU_API_KEY", None, raising=False)
     service = ImageAnalyzerService()
     assert service.model is None
 
@@ -91,14 +91,14 @@ def test_init_with_none_gemini_key_leaves_model_none(monkeypatch):
 
 
 async def test_analyze_returns_fallback_immediately_when_model_is_none(monkeypatch):
-    monkeypatch.setattr("domains.negotiation.tools.image_analyzer.GEMINI_API_KEY", "", raising=False)
+    monkeypatch.setattr("domains.negotiation.tools.image_analyzer.ILMU_API_KEY", "", raising=False)
     service = ImageAnalyzerService()
     assert service.model is None
 
     result = await service.analyze(SAMPLE_IMAGES)
 
     assert result == service._get_fallback_response()
-    assert result["error"] == "Image analysis unavailable. Please set GEMINI_API_KEY."
+    assert result["error"] == "Image analysis unavailable. Please set ILMU_API_KEY."
     assert result["name"] == "Item"
     assert result["condition"] == "Good"
     assert result["category"] == "Other"
@@ -111,7 +111,7 @@ async def test_analyze_with_model_none_never_calls_invoke():
     service = ImageAnalyzerService()
     service.model = None
     result = await service.analyze(SAMPLE_IMAGES)
-    assert result["error"] == "Image analysis unavailable. Please set GEMINI_API_KEY."
+    assert result["error"] == "Image analysis unavailable. Please set ILMU_API_KEY."
 
 
 def test_get_fallback_response_shape():
@@ -123,7 +123,7 @@ def test_get_fallback_response_shape():
         "condition": "Good",
         "category": "Other",
         "suggested_keywords": [],
-        "error": "Image analysis unavailable. Please set GEMINI_API_KEY.",
+        "error": "Image analysis unavailable. Please set ILMU_API_KEY.",
     }
 
 
@@ -375,7 +375,7 @@ async def test_identify_malformed_json_returns_fallback_without_a_description(mo
 
     assert "description" not in result
     assert result["name"] == "Item"
-    assert result["error"] == "Image analysis unavailable. Please set GEMINI_API_KEY."
+    assert result["error"] == "Image analysis unavailable. Please set ILMU_API_KEY."
 
 
 async def test_identify_invoke_exception_returns_fallback(monkeypatch):
@@ -394,7 +394,7 @@ async def test_identify_without_a_model_short_circuits(monkeypatch):
     result = await service.identify(SAMPLE_IMAGES)
 
     assert "description" not in result
-    assert result["error"] == "Image analysis unavailable. Please set GEMINI_API_KEY."
+    assert result["error"] == "Image analysis unavailable. Please set ILMU_API_KEY."
 
 
 # ---------------------------------------------------------------------------

@@ -1,7 +1,6 @@
 # ADR-0014: Cloudflare Security Posture Hardening (HSTS, RFC 9116, SPF/DMARC)
 
 - Status: Accepted
-- Date: 2026-09-09
 - Deciders: Terry (owner), AI Agent
 - Relates to: SPEC-050; builds on ADR 0004 (Cloudflare Pages), ADR 0005 (API domain), ADR 0012 (Transactional Email)
 

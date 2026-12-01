@@ -1,7 +1,7 @@
 [project]
-name = "nego-lah-backend"
+name = "gg-selling-ez-backend"
 version = "1.0.0"
-description = "FastAPI Modular Monolith backend for Nego-Lah second-hand store"
+description = "FastAPI Modular Monolith backend for gg-selling-ez second-hand store"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -12,11 +12,10 @@ dependencies = [
     "defusedxml>=0.7.1",
     "fastapi>=0.139.0",
     "filetype>=1.2.0",
-    "httpx>=0.28.1",
+    "httpx2>=2.16.0",
     "jinja2>=3.1.6",
     "langchain>=1.5.2",
     "langchain-core>=1.8.4",
-    "langchain-google-genai>=4.5.2",
     "langchain-openai>=1.8.5",
     "langgraph>=1.2.24",
     "pillow>=13.0.0",

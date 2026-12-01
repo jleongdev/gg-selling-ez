@@ -62,14 +62,6 @@ def test_zero_tokens_cost_zero():
     assert estimate_cost(model, 0, 0) == 0.0
 
 
-def test_the_self_hosted_model_is_priced_at_zero_marginal_cost():
-    """The M5 laptop's electricity is not a per-token charge, and pretending
-    otherwise would make the hybrid router look worse than it is."""
-    from domains.negotiation.llm_factory import DEFAULT_LOCAL_MODEL
-
-    assert estimate_cost(DEFAULT_LOCAL_MODEL, 1_000_000, 1_000_000) == 0.0
-
-
 def test_every_priced_model_has_sane_numbers():
     for name, price in MODEL_PRICING.items():
         assert price.input_per_mtok_rm >= 0, name

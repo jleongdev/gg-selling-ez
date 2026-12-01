@@ -3,7 +3,6 @@ id: SPEC-042
 title: CORS Headers on Defense-Middleware Rejections
 status: complete
 priority: high
-created: 2026-09-07
 tags: [backend, security, cors, middleware]
 assigned: agent
 ---

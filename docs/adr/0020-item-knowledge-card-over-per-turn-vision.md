@@ -1,7 +1,6 @@
 # ADR-0020: An Item Knowledge Card Instead of Re-Sending the Photos Every Turn
 
 - Status: Accepted
-- Date: 2026-09-10
 
 ## Context
 

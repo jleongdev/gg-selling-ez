@@ -1,151 +1,152 @@
-# Agent Guide — Nego-Lah Monorepo
+# Agent Guide — gg-selling-ez Monorepo
 
-This repository implements an autonomous second-hand marketplace with real-time AI-driven price negotiation.
-
-Follow the rules below to keep the codebase consistent, maintainable, and safe to change.
+This repository is the hackathon version of `nego-lah`, built for the **YTL AI Labs / ILMU Hackathon** ([competition page](https://hackathon.ilmu.ai/competitions/2)).
 
 ---
 
-## 1. Spec-First Development (LeanSpec)
+## 0. Hackathon Goal, Product, and Team
 
-Documentation must stay lean. Long-form specs waste context and increase the chance of agents drifting from what's actually required.
+### Problem
+Selling unused second-hand items on Carousell, Facebook Marketplace, or Mudah.my takes manual work.
+Sellers must write titles, write descriptions, research prices, and answer buyer messages.
 
-1. **LeanSpec (under 2,000 tokens) only:**
-   - Before writing a feature or fixing a non-trivial bug, create or update a spec file in `/docs/specs/SPEC-XXX-<name>.md`.
-   - Follow the YAML frontmatter format (`id:`, `title:`, `status:`, `tags:`).
-   - Keep it concise. Include only:
-     - **Context & Objectives** — the problem being solved
-     - **Acceptance Criteria** — checklist of required behavior
-     - **Technical Design & Contracts** — routes, schemas, invariants
-     - **TDD Scenarios** — what unit/integration tests will assert
-     - **Implementation Files** — files expected to change
-2. **Record architectural decisions as ADRs:**
-   - Any architectural pivot or major design pattern gets an ADR in `/docs/adr/`.
-3. **No spec, no code:**
-   - Do not start implementation without a corresponding spec in `/docs/specs/`.
+### Product (Zero-Human-Interaction Marketplace)
+1. **Seller Flow (Telegram Bot):**
+   - Sellers do not install an app or open a dashboard.
+   - Sellers send item photos to the Telegram bot.
+   - The multimodal AI creates a 3-language draft (title, description, condition, listing price, floor price).
+   - After seller approval, the backend publishes the item to the storefront and sends the live URL.
+   - When the item sells, the backend notifies the seller on Telegram and by optional email.
+2. **Buyer Flow (Storefront and AI Negotiation):**
+   - Buyers browse the storefront and negotiate with the AI agent in real time.
+   - The server enforces the floor price and negotiation ratchet.
+   - Buyers pay through Stripe Checkout (Carousell-style escrow).
+
+### Team Ownership (Code Freeze: Dec 4 · Hackathon Due: Dec 7)
+
+| Member | Role | Focus Area | PRD |
+| --- | --- | --- | --- |
+| **Terry** | PM / Backend | Multi-seller consignment refactor, repo setup, live selling, pitch | [PRD-TERRY](docs/prd/PRD-TERRY-backend-refactor.md) |
+| **EX** | Frontend | React / Next.js storefront and `/_console` admin dashboard | [PRD-EX](docs/prd/PRD-EX-frontend.md) |
+| **Jackson** | Backend | Telegram bot webhook and listing agent inside `backend/` | [PRD-JACKSON](docs/prd/PRD-JACKSON-telegram-bot.md) |
+| **Jason** | DevOps | Vercel deployments (`frontend/` and `backend/`), CI/CD, Infisical | [PRD-JASON](docs/prd/PRD-JASON-devops.md) |
+
+### Quickstart
+Run the setup script once after you clone the repository:
+
+```bash
+# macOS
+chmod +x scripts/setup.sh && ./scripts/setup.sh
+
+# Windows (PowerShell)
+powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1
+```
+
+Then run `mise run dev` to start Redis, Mailpit, FastAPI (`:8000`), and Frontend (`:3000`).
 
 ---
 
-## 2. Test-Driven Development
+## 1. Documentation Style — ASD-STE100 (Simplified Technical English)
 
-Follow the Red-Green-Refactor cycle:
-1. **Red:** Write tests asserting the spec's acceptance criteria first. Run them and confirm they fail.
-2. **Green:** Write the minimal implementation needed to pass. Run the tests and confirm they pass.
-3. **Refactor:** Clean up the implementation and enforce domain boundaries without breaking tests.
-4. **Coverage gate:** Backend coverage is enforced at **≥88%**. Builds fail below this threshold — write tests accordingly.
+Write all documentation, PRDs, specs, ADRs, and README files in **ASD-STE100 Simplified Technical English**:
+- Keep instructions to **20 words or fewer** per sentence.
+- Keep descriptions to **25 words or fewer** per sentence.
+- Use **active voice** and **imperative verbs** for instructions (for example: "Run `mise run dev`").
+- Put **one instruction** in each sentence.
+- Use simple, exact words. Do not use idioms, slang, or filler words.
+- Use vertical lists for steps and multiple items.
+
+---
+
+## 2. Spec-First Development (LeanSpec)
+
+Keep specs short (under 2,000 tokens).
+
+1. Create or update a spec in `docs/specs/SPEC-XXX-<name>.md` before you build a feature or fix a complex bug.
+2. Use YAML frontmatter (`id:`, `title:`, `status:`, `tags:`).
+3. Include only:
+   - **Context and Objectives**
+   - **Acceptance Criteria**
+   - **Technical Design and Contracts**
+   - **Implementation Files**
+4. Record major architectural decisions in `docs/adr/`.
+5. Run `mise run docs:openapi` after you change FastAPI routes.
 
 ---
 
 ## 3. Domain Boundary Discipline (Modular Monolith)
 
-The backend has **three layers**, and a file's layer is its directory:
+The backend uses three layers:
 
 ```
-core/      shared infrastructure — config, cache, connectors, logging, CSRF,
-           broadcast, email, bus. Imports NOTHING from domains/ or console/.
-domains/   five bounded contexts. Business logic lives inside these packages.
-console/   composition root: screens that genuinely need two domains at once.
-           May import every domain; NO domain may import it.
+core/      Shared infrastructure (config, cache, connectors, logging, CSRF,
+           broadcast, email, bus). Must not import domains/ or console/.
+domains/   Five bounded contexts. All business logic lives here.
+console/   Composition root for screens that need multiple domains.
+           May import every domain. No domain may import console/.
 ```
 
-**The domains are layered, and the layering is the point (SPEC-097, ADR-0030):**
+Follow the strict domain layer order (SPEC-097, ADR-0030):
 
 ```
 identity (0)  <  catalog (1)  <  billing (2)  <  negotiation (3)
 ```
 
-A domain may import **strictly below** itself and nothing else. An order needs an item, so
-billing sits above catalog; the agent needs both, so negotiation sits on top and **nothing may
-depend on it**. Before SPEC-097 all four imported each other — 24 cycles over 8 back-edges — which
-is the difference between a modular monolith and a ball of mud wearing directory names.
-
-- **Table ownership:** `items`→catalog · `orders`,`transactions`→billing · `messages`,`chat_settings`,`conversations`→negotiation · `user_profiles`,`admin_audit_log`→identity. **No cross-domain table access.** Every table a migration creates must appear in `TABLE_OWNER`.
-- **Spell table names out.** `client.table("messages")`, never `client.table(name)` — a runtime name is invisible to the scanner, so it is rejected.
-- **Downward calls go through the package:** `from domains.billing import BillingService`, never a module inside it.
-- **Upward work goes through `core/bus.py`** — never an import:
-  - `bus.emit("purchase.fulfilled", …)` / `bus.on(…)` — something happened and a higher domain may care. Fan-out, no return, and **a failing subscriber never reaches the emitter**.
-  - `bus.ask("billing.active_negotiated_price", default, …)` / `bus.provides(…)` — a lower domain needs one fact a higher one owns. One provider; errors propagate; no provider returns the default.
-  - Handlers must be **module-level**, and wiring is registered in `main.py`. A closure defined inside the registrar is a new object every call.
-- **A screen that needs two domains is composition, not a domain.** It goes in `console/`. Splitting one is normal: identity keeps `/users`, `console/admin_ai.py` owns the AI toggle.
-- **All of this is enforced**, not conventional: `backend/tests/test_domain_boundaries.py` AST-scans every `.table(…)` call and every import across all backend production code, and fails on a back-edge, a cycle, a domain importing `console/`, a `core/` import of either, an unowned table, or a fourth top-level layer. Only `tests/`, `scripts/`, `evals/` and `conftest.py` are exempt, by design.
-- `KNOWN_VIOLATIONS` is a ratchet — currently **empty**; adding to it needs a reason.
-- **Domain `__init__.py` must stay lazy.** Export routers and services via `domains/_lazy.py`'s `lazy_getattr`. Eager imports cause circular imports and drag LangChain (+430 ms, +70 MB RSS/worker) into boot.
-- **Resource constraints:** 2 GB AWS Lightsail. The bus is deliberately synchronous and in-process — no Celery, no task queue. Anything slow belongs in a lifespan loop.
+- Import only from domains **strictly below** the current domain.
+- Respect table ownership: `items`→catalog · `orders`,`transactions`→billing · `messages`,`chat_settings`,`conversations`→negotiation · `user_profiles`,`admin_audit_log`→identity.
+- Add every new table to `TABLE_OWNER` in `backend/tests/test_domain_boundaries.py`.
+- Write literal table names: use `client.table("messages")`, not `client.table(name)`.
+- Call downward through package exports: `from domains.billing import BillingService`.
+- Send upward events through `core/bus.py` (`bus.emit`, `bus.on`, `bus.ask`, `bus.provides`). Register handlers in `main.py`.
+- Keep domain `__init__.py` lazy with `domains/_lazy.py` (`lazy_getattr`).
+- Put multi-domain adapters (such as the Telegram bot) in `domains/webhooks/` or `console/`, and call downward through services and `core/bus.py`.
+- Verify boundaries with `uv run pytest tests/test_domain_boundaries.py`.
 
 ---
 
-## 4. Frontend Architecture (Cloudflare Pages SPA, No SSR)
+## 4. Frontend Architecture (React / Next.js)
 
-- The frontend is a pure single-page application (`ssr: false`).
-- Do not use Node/Nitro edge-only dependencies, server routes (`server/api`), or SSR-based cookie handling.
-- **Authentication is server-side, in FastAPI** (SPEC-093, ADR-0028). The backend brokers every
-  Supabase auth call and issues an opaque `nl_sid` httpOnly cookie; the browser never holds a token
-  and `@nuxtjs/supabase` is not installed. Use `useAuth()` for the session and `useApi()` for calls —
-  both send `credentials: 'include'` plus the `X-CSRF-Token` double-submit header.
-- **Realtime goes through the API too** (SPEC-094). The notification broker's SSE stream carries new
-  messages and typing; there is no Supabase Realtime channel and no `@supabase/supabase-js` in the
-  bundle. Never publish conversation content to a public channel.
-- UI is built with **Nuxt UI** and **Tailwind CSS v4**. Prefer utility classes over custom CSS.
+`frontend/` is ready for the new React or Next.js storefront and `/_console` admin dashboard.
+
+Follow these backend integration rules:
+- **API Contract:** Read [`docs/api/openapi.json`](docs/api/openapi.json) or `http://localhost:8000/docs`.
+- **Server-Side Cookie Auth (SPEC-093, ADR-0028):** Do not install `@supabase/supabase-js`. FastAPI sets httpOnly cookies (`nl_sid`, `admin_sid`). Send `credentials: 'include'` on every request and send the CSRF cookie (`nl_csrf` or `csrf_token`) in the `X-CSRF-Token` header on mutations.
+- **Realtime via SSE (SPEC-094):** Use `new EventSource(url, { withCredentials: true })` for chat messages and typing indicators.
+- **Dev Server:** Keep `bun dev` on port `3000` inside `frontend/`.
 
 ---
 
-## 5. Secrets & Environment Variables
+## 5. Secrets and Environment Variables
 
-- Never commit secrets, service-role keys, or API tokens.
-- Secrets are managed centrally and injected via Infisical Cloud (`infisical run --env=dev -- ...`).
-- For local development without Infisical, use `.env.example` as a template.
+- Never commit secrets, service-role keys, Telegram bot tokens, or API keys.
+- Manage secrets in Infisical Cloud (`.infisical.yaml`, paths `/Backend` and `/Frontend`).
+- Run `infisical login` once to unlock dev secrets.
+- Use `backend/.env.example` as a template for local development without Infisical.
 
 ---
 
 ## 6. Security Requirements
 
 Follow [`docs/security/ANTI_PATTERNS.md`](docs/security/ANTI_PATTERNS.md):
-- **CSRF on every cookie-authenticated mutation:** endpoints under `/admin` enforce `verify_csrf_token`;
-  every mutating buyer endpoint enforces `verify_user_csrf_token`. Signature-authenticated webhooks
-  (Stripe, Resend) are the only exemption.
-- **No credential in a URL:** never accept a token or ticket in a query string. Cookies authenticate
-  `EventSource` via `withCredentials`.
-- **Fail-closed queries:** Never apply optional scoping (e.g. `if user_id: query.eq()`). If `user_id` is missing, reject the request.
-- **Protect floor price:** Never expose `min_price` to the client API or in agent prompts. PostgreSQL column privileges enforce this at the database layer.
-- **Allowlist external URLs:** Validate external links before rendering them in chat.
+- **CSRF:** Enforce `verify_csrf_token` on `/admin` mutations and `verify_user_csrf_token` on buyer mutations. Only signature-verified webhooks (Stripe, Resend, Telegram secret token) are exempt.
+- **No Credentials in URLs:** Never pass tokens in query strings.
+- **Fail-Closed Queries:** Reject requests when `user_id` or `seller_telegram_id` is missing.
+- **Protect Floor Price:** Never expose `min_price` to clients or in agent prompts.
+- **Allowlist External URLs:** Validate external links before rendering them in chat.
 
 ---
 
 ## Essential Commands (`mise`)
 
-Run these from the repo root:
+Run these commands from the repository root:
 
 ```bash
-# Start everything locally (Redis + FastAPI :8000 + Nuxt :3000)
-mise run dev
-
-# Run all test suites (Pytest + Vitest)
-mise run test
-
-# Run individual test suites
-mise run test:backend
-mise run test:frontend
-
-# Run linter and typechecks
-mise run lint
-mise run typecheck
-
-# Check migration filenames and version uniqueness (what CI runs on a PR)
-mise run db:validate
+mise run dev           # Start Redis, Mailpit, FastAPI (:8000), and Frontend (:3000)
+mise run test          # Run backend and frontend test suites
+mise run test:backend  # Run backend pytest suite
+mise run test:frontend # Run frontend tests
+mise run lint          # Run backend and frontend linters
+mise run typecheck     # Run frontend typecheck
+mise run db:validate   # Validate Supabase migration filenames and versions
+mise run docs:openapi  # Regenerate docs/api/openapi.json
 ```
-
----
-
-## Database Migrations (SPEC-096)
-
-**CI applies production migrations, not you.** Merging a change under `supabase/migrations/`
-to `main` runs the `migrate` job, which applies the pending files *before* the backend that
-depends on them is deployed. A failed migration blocks that deploy.
-
-- **Append-only.** An applied version is recorded in `supabase_migrations.schema_migrations`
-  and never re-read, so editing a merged migration changes the repo and not the database —
-  silently. CI rejects any modification, deletion or rename in that directory; add a new file.
-- **Naming is a correctness rule.** `YYYYMMDDHHMMSS_lower_snake_name.sql`. The leading 14
-  digits are the recorded version, so a duplicate prefix means the second file never runs.
-- `mise run db:migrate:staging` rehearses against staging. `db:migrate:prod` still exists as
-  **break-glass only** — routine use puts the schema ahead of what any reviewer has seen.

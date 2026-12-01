@@ -1,7 +1,6 @@
 # ADR-0021: Agent Turns Outlive the HTTP Response That Requested Them
 
 - Status: Accepted
-- Date: 2026-09-10
 
 ## Context
 

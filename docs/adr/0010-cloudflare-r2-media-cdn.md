@@ -1,7 +1,6 @@
 # ADR-0010: Cloudflare R2 for Large Static Media, Not Supabase Storage
 
 - Status: Accepted
-- Date: 2026-09-08
 - Deciders: Terry (owner), AI Agent
 - Supersedes: the video-delivery portion of SPEC-028 (branding assets on Supabase Storage are unchanged)
 - Superseded in part by: ADR-0033 (user media and branding moved to R2 too)
@@ -32,7 +31,7 @@ video is referenced only by the SPA and has no such constraint.
 
 ## Decision
 
-1. **Cloudflare R2 bucket** `nego-lah-media`, public via the custom domain
+1. **Cloudflare R2 bucket** `gg-selling-ez-media`, public via the custom domain
    `media.negolah.my` on the existing `negolah.my` zone. Objects carry
    `cache-control: public, max-age=31536000, immutable`.
 2. **`ProductVideoShowcase.vue`** resolves `${mediaCdnUrl}/videos/negotiation-demo.mp4`

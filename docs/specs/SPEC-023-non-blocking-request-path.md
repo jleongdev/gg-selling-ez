@@ -3,7 +3,6 @@ id: SPEC-023
 title: Non-Blocking Request Path — Auth Dependency, Storefront and Stripe Webhook
 status: complete
 priority: high
-created: 2026-09-05
 tags: [backend, concurrency, performance, asyncio, auth]
 assigned: agent
 ---

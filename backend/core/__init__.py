@@ -1,3 +1,3 @@
 """
-Core shared infrastructure package for Nego-Lah backend.
+Core shared infrastructure package for gg-selling-ez backend.
 """

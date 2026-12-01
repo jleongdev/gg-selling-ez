@@ -3,7 +3,6 @@ id: SPEC-059
 title: Agent Cost Reduction - Item Knowledge Card over Per-Turn Vision, and a Harness to Prove It
 status: complete
 priority: high
-created: 2026-09-10
 tags: [agent, cost, llm, evaluation]
 assigned: agent
 ---

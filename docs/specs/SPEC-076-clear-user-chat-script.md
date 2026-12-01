@@ -3,7 +3,6 @@ id: SPEC-076
 title: Clear User Chat Ops Script
 status: complete
 priority: medium
-created: 2026-09-12
 tags: [ops, scripts, supabase, chat]
 assigned: agent
 ---

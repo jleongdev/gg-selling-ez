@@ -1,39 +1,43 @@
-# Grant or revoke admin access
+# How-To: Grant or Revoke Admin Access
 
-**Goal:** let an existing account into the seller console at `/_console`, or take that access away.
+Use this guide to grant or revoke Admin Console (`/_console`) access for a Supabase user account.
+Admins can manage storefront items, monitor AI chats, and mark consignment seller payouts as paid.
 
-Admin access is two things kept in sync by one script: `app_metadata.role = "admin"` on the
-Supabase user (authoritative) and an entry in a Redis allowlist (instant to revoke). Signing up
-never grants it.
+---
 
 ## Prerequisites
 
-- The person already has a normal account (email and password).
-- Secrets for the target environment — Infisical, or `backend/.env` for local.
+- The target user must already have a registered account in Supabase Auth.
+- You must be logged in to Infisical (`infisical login`) so the script can load `SUPABASE_URL` and `ADMIN_SUPABASE_KEY`.
 
-## Grant
+---
+
+## Grant Admin Access
+
+Run from the repository root:
+
+```bash
+# Development / staging
+cd backend
+infisical run --env=dev --path=/Backend -- uv run python -m scripts.promote_admin grant you@example.com
+
+# Production
+infisical run --env=prod --path=/Backend -- uv run python -m scripts.promote_admin grant you@example.com
+```
+
+---
+
+## Revoke Admin Access
 
 ```bash
 cd backend
-infisical run --env=dev --path=/Backend -- uv run python -m scripts.promote_admin grant person@example.com
+infisical run --env=dev --path=/Backend -- uv run python -m scripts.promote_admin revoke you@example.com
 ```
 
-Use `--env=prod` for production. Without Infisical, drop the `infisical run … --` prefix and the
-script reads `backend/.env`.
+---
 
-They can now sign in at `/_console/login`: password, then a one-time code sent by email.
+## Verify
 
-## Revoke
-
-```bash
-infisical run --env=prod --path=/Backend -- uv run python -m scripts.promote_admin revoke person@example.com
-```
-
-Revoking clears the role and the allowlist entry, so the next admin request from any of their sessions is
-rejected.
-
-## Related
-
-- `scripts/unban_user.py` — lift a ban set from the console.
-- `scripts/revoke_all_sessions.py` — sign **everyone** out; in production run it through the
-  `ops-revoke-sessions` workflow, not by hand. See [CI/CD](../ci-cd/README.md).
+1. Open the Admin Console login page (`http://localhost:3000/_console/login` locally, or your deployed admin `*.vercel.app` URL).
+2. Sign in with your email and password.
+3. Enter the one-time verification code sent to Mailpit (`http://localhost:8025` in dev) or your email inbox (in prod).

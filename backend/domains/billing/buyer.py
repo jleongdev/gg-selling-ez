@@ -1,7 +1,7 @@
 """
 Buyer identity helpers shared by the checkout and fulfilment paths.
 
-The buyer's Nego-Lah **account** email (Supabase auth) is the address we can
+The buyer's gg-selling-ez **account** email (Supabase auth) is the address we can
 always reach and the one that matches who they logged in as. The email typed on
 the Stripe checkout page is a fallback — it can be blank, a typo, or a different
 address entirely. Both SPEC-047 (pre-fill checkout) and SPEC-048 (deliver the

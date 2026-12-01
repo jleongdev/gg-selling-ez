@@ -3,7 +3,6 @@ id: SPEC-037
 title: Lease ownership + backend hygiene pass
 status: complete
 priority: high
-created: 2026-09-06
 tags: [platform, redis, observability, ci]
 assigned: agent
 ---

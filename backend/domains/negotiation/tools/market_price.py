@@ -80,17 +80,21 @@ class MarketPriceService:
             return self._fallback_estimate_price(query, condition, category)
 
     def _build_valuation_query(self, query: str, condition: str):
-        """Build the grounded Gemini model + prompt used to price an item."""
+        """Build the ILMU AI model + prompt used to price an item."""
         from langchain_core.messages import HumanMessage
-        from langchain_google_genai import ChatGoogleGenerativeAI
+        from langchain_openai import ChatOpenAI
 
-        from core.env import GEMINI_API_KEY
+        from core.env import ILMU_API_KEY, ILMU_BASE_URL, ILMU_MODEL
 
-        if not GEMINI_API_KEY:
-            raise ValueError("GEMINI_API_KEY not set")
+        if not ILMU_API_KEY:
+            raise ValueError("ILMU_API_KEY not set")
 
-        model = ChatGoogleGenerativeAI(model="gemini-3.8-flash", temperature=0.1, google_api_key=GEMINI_API_KEY)
-        grounded_model = model.bind(tools=[{"google_search": {}}])
+        model = ChatOpenAI(
+            model=ILMU_MODEL,
+            api_key=ILMU_API_KEY,
+            base_url=ILMU_BASE_URL,
+            temperature=0.1,
+        )
 
         prompt = f"""
 You are an expert market analyst for a Malaysian marketplace.
@@ -110,7 +114,7 @@ Return ONLY a valid JSON object with the following fields:
 - Values must be numbers (floats), do NOT include RM or currency symbols in the values.
 - If you absolutely cannot find data, make a very educated guess based on the item type.
 """
-        return grounded_model, HumanMessage(content=prompt)
+        return model, HumanMessage(content=prompt)
 
     def _parse_valuation(self, content, condition: str, category: str | None) -> dict:
         """Turn a grounded-search response body into a valuation dict."""

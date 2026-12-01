@@ -199,9 +199,9 @@ def _render_otp_email_html(otp: str, action_link: str | None = None) -> str:
     )
     return (
         f"<div style='font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1e;'>"
-        f"<p style='margin:0 0 4px;font-size:12px;font-weight:600;color:#78787f;'>Nego-lah &middot; Verification</p>"
+        f"<p style='margin:0 0 4px;font-size:12px;font-weight:600;color:#78787f;'>gg-selling-ez &middot; Verification</p>"
         f"<h1 style='margin:0 0 8px;font-size:20px;font-weight:600;letter-spacing:-0.02em;'>Your verification code</h1>"
-        f"<p style='margin:0 0 18px;font-size:15px;color:#4b4b52;'>Enter this code to finish signing in to the Nego-lah console. It expires in 10 minutes.</p>"
+        f"<p style='margin:0 0 18px;font-size:15px;color:#4b4b52;'>Enter this code to finish signing in to the gg-selling-ez console. It expires in 10 minutes.</p>"
         f"<div style='font-family:ui-monospace,Menlo,Consolas,monospace;font-size:30px;font-weight:600;letter-spacing:0.3em;'>{otp}</div>"
         f"{link_line}"
         f"<p style='margin:18px 0 0;font-size:12px;color:#78787f;'>If you didn't request this code, you can ignore this email.</p>"
@@ -230,7 +230,7 @@ def _send_otp_email(email: str, otp: str, action_link: str | None = None) -> boo
     html_content = _render_otp_email_html(otp, action_link)
     # Code stays out of the subject (lock-screen exposure, plaintext
     # mail-server logs, open-rate hit) — it's in the body + preheader.
-    return send_email_raw(email, "Your Nego-lah verification code", html_content)
+    return send_email_raw(email, "Your gg-selling-ez verification code", html_content)
 
 
 # ---------------------------------------------------------------------------

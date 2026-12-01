@@ -3,7 +3,6 @@ id: SPEC-052
 title: Buffered Unread-Message Digest Email
 status: complete
 priority: medium
-created: 2026-09-09
 tags: [notifications, email, chat]
 assigned: agent
 ---

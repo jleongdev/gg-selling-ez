@@ -1,7 +1,6 @@
 # ADR-0028: Buyer Sessions Move Behind the API, Not Into an SSR Server
 
 - Status: Accepted
-- Date: 2026-09-18
 - Deciders: Terry (owner), AI Agent
 - Relates to: SPEC-093; builds on ADR 0004 (Nuxt SPA on Cloudflare Pages), ADR 0018 (pre-launch
   security remediation, which introduced the admin cookie session), ADR 0025 (local JWT verification)

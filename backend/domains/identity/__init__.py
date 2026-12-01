@@ -9,6 +9,7 @@ from domains._lazy import lazy_getattr
 
 _EXPORTS = {
     "IdentityService": ("domains.identity.services", "IdentityService"),
+    "SellerService": ("domains.identity.sellers", "SellerService"),
     # Auth dependencies — the identity domain's public contract.
     "verify_admin": ("domains.identity.admin_session", "verify_admin"),
     "write_audit": ("domains.identity.admin_session", "write_audit"),

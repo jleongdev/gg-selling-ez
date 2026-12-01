@@ -176,8 +176,8 @@ _DEV_ORIGINS = [
 ]
 
 # In production, only permit exact canonical domain origins via allow_origins.
-# Preview subdomains (*.nego-lah.pages.dev) are strictly confined to non-production.
-_ORIGIN_REGEX = None if IS_PROD else r"^https://([a-zA-Z0-9_-]+\.)*nego-lah\.pages\.dev$"
+# Preview subdomains (*.gg-selling-ez.pages.dev) are strictly confined to non-production.
+_ORIGIN_REGEX = None if IS_PROD else r"^https://([a-zA-Z0-9_-]+\.)*gg-selling-ez\.pages\.dev$"
 
 cors_origins_str = os.environ.get("CORS_ORIGINS")
 if cors_origins_str:

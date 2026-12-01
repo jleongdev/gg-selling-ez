@@ -3,7 +3,6 @@ id: SPEC-079
 title: Unified Single-Agent Architecture with Direct Tool Calling
 status: complete
 priority: high
-created: 2026-09-14
 tags: [agent, architecture, langgraph, latency, cost]
 assigned: agent
 ---

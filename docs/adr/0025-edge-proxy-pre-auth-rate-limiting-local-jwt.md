@@ -1,13 +1,12 @@
 # ADR-0025: Edge Proxy Lockdown, Pre-Routing ASGI Rate Limiting, and Local Cryptographic JWT Verification
 
 - Status: Accepted
-- Date: 2026-09-14
 - Deciders: Terry (owner), AI Agent
 - Relates to: SPEC-077; closes TODO 63, 64, 65; builds on ADR 0005 (API domain), ADR 0014 (Cloudflare posture), ADR 0018 (Pre-launch security)
 
 ## Context
 
-A security review on 2026-09-10 exposed a chained vulnerability on the API:
+A security review on  exposed a chained vulnerability on the API:
 1. **Origin Exposure (TODO 63):** `api.negolah.my` resolved directly to an AWS Lightsail address, bypassing Cloudflare's edge WAF and DDoS mitigations. Without firewall restrictions to Cloudflare IPs, edge protections can be bypassed by hitting the origin directly.
 2. **Post-Auth Rate Limiter Bypass (TODO 64):** `slowapi` decorators (`@limiter.limit`) wrapped endpoint functions. In FastAPI, route dependencies (`Depends(...)`) run before endpoint functions. Requests bearing forged tokens failed in `Depends(verify_user_token)` with 401, never reaching the limiter or incrementing rate counters. An attacker could flood the API with bogus requests without ever receiving 429. Furthermore, expensive streaming endpoints like `/chat/stream` had no per-IP limit.
 3. **Uncached Supabase Network Round Trips (TODO 65):** `verify_user_token` verified tokens via `admin_supabase.auth.get_user(token)`. Valid tokens were cached in Redis, but forged tokens always missed and triggered a synchronous HTTPS call to Supabase (`GET /auth/v1/user`), risking thread starvation and upstream denial-of-service.

@@ -10,9 +10,9 @@ Mocking approach (see conftest.py docstring for general rationale):
     the raw request body itself (`json.loads(payload)`), so tests post the
     real JSON event as the request body rather than injecting it via verify's
     return value.
-  - `httpx` is imported as a module (`import httpx`) and used as
-    `httpx.AsyncClient()`, so we monkeypatch
-    `routes.webhooks.httpx.AsyncClient` with a MagicMock factory that
+  - `httpx2` is imported as a module (`import httpx2`) and used as
+    `httpx2.AsyncClient()`, so we monkeypatch
+    `routes.webhooks.httpx2.AsyncClient` with a MagicMock factory that
     produces an async-context-manager whose `.get`/`.post` are AsyncMocks we
     control per test.
 """
@@ -22,7 +22,7 @@ import json
 from email import policy as email_policy
 from unittest.mock import AsyncMock, MagicMock
 
-import httpx
+import httpx2
 from svix.webhooks import WebhookVerificationError
 
 import domains.webhooks.routes as webhooks_module
@@ -59,7 +59,7 @@ def _install_fake_webhook(monkeypatch, *, side_effect=None):
 
 
 def _install_fake_async_client(monkeypatch, *, get_effect=None, post_effect=None):
-    """Patch routes.webhooks.httpx.AsyncClient.
+    """Patch routes.webhooks.httpx2.AsyncClient.
 
     `get_effect` / `post_effect` may each be:
       - a single value/exception (applied to every call), or
@@ -101,12 +101,12 @@ def _install_fake_async_client(monkeypatch, *, get_effect=None, post_effect=None
     cm.__aexit__ = AsyncMock(return_value=False)
 
     async_client_cls = MagicMock(return_value=cm)
-    monkeypatch.setattr(webhooks_module.httpx, "AsyncClient", async_client_cls)
+    monkeypatch.setattr(webhooks_module.httpx2, "AsyncClient", async_client_cls)
     return client_instance
 
 
 def _make_response(*, json_data=None, content=b"", raise_error=None):
-    """Build a MagicMock standing in for an httpx.Response."""
+    """Build a MagicMock standing in for an httpx2.Response."""
     resp = MagicMock()
     if raise_error is not None:
         resp.raise_for_status.side_effect = raise_error
@@ -483,7 +483,7 @@ def _received_event(email_id: str, subject: str = "Boom") -> bytes:
 async def test_httpx_error_on_fetch_returns_503(client, monkeypatch):
     _install_fake_webhook(monkeypatch)
 
-    _install_fake_async_client(monkeypatch, get_effect=[httpx.HTTPError("network exploded")])
+    _install_fake_async_client(monkeypatch, get_effect=[httpx2.HTTPError("network exploded")])
 
     response = await client.post(RESEND_WEBHOOK_URL, content=_received_event("email_err"), headers=_webhook_headers())
 
@@ -492,11 +492,11 @@ async def test_httpx_error_on_fetch_returns_503(client, monkeypatch):
 
 
 async def test_httpx_error_on_fetch_raise_for_status_returns_503(client, monkeypatch):
-    """HTTPStatusError raised from raise_for_status() is also an httpx.HTTPError subclass."""
+    """HTTPStatusError raised from raise_for_status() is also an httpx2.HTTPError subclass."""
     _install_fake_webhook(monkeypatch)
 
     bad_fetch_resp = _make_response(
-        raise_error=httpx.HTTPStatusError("500 error", request=MagicMock(), response=MagicMock(status_code=500))
+        raise_error=httpx2.HTTPStatusError("500 error", request=MagicMock(), response=MagicMock(status_code=500))
     )
 
     _install_fake_async_client(monkeypatch, get_effect=[bad_fetch_resp])
@@ -515,7 +515,7 @@ async def test_httpx_error_on_send_returns_503(client, monkeypatch):
     _install_fake_async_client(
         monkeypatch,
         get_effect=[fetch_resp],
-        post_effect=[httpx.HTTPError("send failed")],
+        post_effect=[httpx2.HTTPError("send failed")],
     )
 
     response = await client.post(RESEND_WEBHOOK_URL, content=_received_event("email_err3"), headers=_webhook_headers())

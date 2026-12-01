@@ -1,5 +1,5 @@
 """
-Migration runner for Nego-lah Supabase database.
+Migration runner for gg-selling-ez Supabase database.
 Executes SQL migrations from supabase/migrations/ in alphanumeric order against DATABASE_URL.
 Tracks applied versions in `supabase_migrations.schema_migrations` so re-runs are idempotent.
 """

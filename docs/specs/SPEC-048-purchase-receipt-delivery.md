@@ -3,7 +3,6 @@ id: SPEC-048
 title: Purchase-Receipt Email Delivery — Diagnosis & Hardening
 status: complete
 priority: high
-created: 2026-09-09
 tags: [backend, payment, email, observability]
 assigned: agent
 ---
@@ -12,18 +11,18 @@ assigned: agent
 
 Report: "user still does not receive email upon payment successful" (TODO #38).
 
-## Investigation (Sentry + Resend, prod, 2026-09-09)
+## Investigation (Sentry + Resend, prod, )
 
 `backend/scripts/diagnose_resend.py` (new, read-only) + the Sentry API were run
 against prod secrets. Findings:
 
 - **The receipt pipeline works.** `negolah.my` is **verified** in Resend
   (`ap-northeast-1`). Resend's log shows a real buyer receipt delivered
-  end-to-end: `2026-09-08 09:00 → wyjoec83@gmail.com "Receipt for your purchase:
+  end-to-end: ` 09:00 → wyjoec83@gmail.com "Receipt for your purchase:
   Acer PM161Q…" status=delivered`, paired with the seller's "Item Sold" alert.
 - **No Sentry errors in the receipt path** in the last 14 days. The
   `StripeObject is not a dict` 500s were on `/payment/confirm-payment`, last seen
-  2026-09-05, already fixed by `payment/stripe_compat.stripe_get`. The
+  , already fixed by `payment/stripe_compat.stripe_get`. The
   `'NoneType'.get` errors are in `routes.webhooks.resend_webhook` (the *inbound*
   relay), unrelated.
 
@@ -31,7 +30,7 @@ against prod secrets. Findings:
 
 1. **Wrong address.** The receipt is sent to `session.customer_details.email` —
    whatever the buyer typed on the Stripe page — which can be blank, a typo, or
-   simply different from their Nego-Lah account email. → **Fix in code:**
+   simply different from their gg-selling-ez account email. → **Fix in code:**
    `/payment/checkout` pre-fills Stripe's `customer_email` from the buyer's
    account (SPEC-047), and `_finalize_won_sale` falls back to a direct account
    lookup when Stripe passed none.
@@ -41,8 +40,8 @@ against prod secrets. Findings:
    occurrence is a real alert, not a needle in the log stream.
 3. **`RESEND_FORWARD_FROM = relay@negolah.my`** reused the **inbound relay
    mailbox** as the outbound sender. It works (domain verified) but is the wrong
-   mailbox and hurts deliverability/reputation over time. → **Done 2026-09-09:**
-   `RESEND_FORWARD_FROM = "Nego-Lah <receipts@negolah.my>"` set in Infisical
+   mailbox and hurts deliverability/reputation over time. → **Done :**
+   `RESEND_FORWARD_FROM = "gg-selling-ez <receipts@negolah.my>"` set in Infisical
    `/Backend` for `dev` + `prod` via `infisical secrets set`; `negolah.my` is
    verified (`ap-northeast-1`), no DNS change. Note the one var is shared by the
    transactional sender, the admin OTP fallback, and the inbound relay `From:`

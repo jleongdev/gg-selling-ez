@@ -3,14 +3,13 @@ id: SPEC-080
 title: Agent Automatic User Language Adaptation
 status: complete
 priority: high
-created: 2026-09-14
 tags: [agent, i18n, localization, chat]
 assigned: agent
 ---
 
 # Context & Objectives
 
-Nego-Lah serves a trilingual Malaysian marketplace (English, Bahasa Melayu, Simplified Chinese). While the frontend supports language selection and persists `preferred_language` to Supabase user metadata (`PUT /user/{user_id}/language`), the conversational AI agent previously relied on open-ended bilingual prompt cues without explicitly enforcing the user's active language preference.
+gg-selling-ez serves a trilingual Malaysian marketplace (English, Bahasa Melayu, Simplified Chinese). While the frontend supports language selection and persists `preferred_language` to Supabase user metadata (`PUT /user/{user_id}/language`), the conversational AI agent previously relied on open-ended bilingual prompt cues without explicitly enforcing the user's active language preference.
 
 **Objective:**
 Ensure the negotiation agent automatically converses in the user's preferred language setting (`en` -> English / Manglish, `ms` -> Bahasa Melayu, `zh` -> Simplified Chinese), dynamically adapting to their account settings and client locale.

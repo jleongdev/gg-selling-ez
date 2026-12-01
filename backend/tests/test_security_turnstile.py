@@ -78,7 +78,7 @@ async def test_verify_turnstile_prod_success(monkeypatch):
     mock_response = MagicMock(status_code=200)
     mock_response.json.return_value = {"success": True}
 
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+    with patch("httpx2.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_post.return_value = mock_response
         result = await verify_turnstile(x_turnstile_token="valid-production-token")
         assert result is True
@@ -97,7 +97,7 @@ async def test_verify_turnstile_prod_failure_raises_403(monkeypatch):
     mock_response = MagicMock(status_code=200)
     mock_response.json.return_value = {"success": False, "error-codes": ["invalid-input-response"]}
 
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+    with patch("httpx2.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_post.return_value = mock_response
         with pytest.raises(HTTPException) as exc_info:
             await verify_turnstile(x_turnstile_token="rejected-token")

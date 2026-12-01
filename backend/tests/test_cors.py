@@ -9,13 +9,13 @@ def test_cors_preflight_allows_cloudflare_pages_domain():
     response = client.options(
         "/items",
         headers={
-            "Origin": "https://nego-lah.pages.dev",
+            "Origin": "https://gg-selling-ez.pages.dev",
             "Access-Control-Request-Method": "GET",
             "Access-Control-Request-Headers": "Authorization, Content-Type",
         },
     )
     assert response.status_code == 200
-    assert response.headers.get("access-control-allow-origin") == "https://nego-lah.pages.dev"
+    assert response.headers.get("access-control-allow-origin") == "https://gg-selling-ez.pages.dev"
     assert response.headers.get("access-control-allow-credentials") == "true"
 
 
@@ -23,12 +23,12 @@ def test_cors_preflight_allows_branch_preview_pages_domain():
     response = client.options(
         "/items",
         headers={
-            "Origin": "https://preview-123.nego-lah.pages.dev",
+            "Origin": "https://preview-123.gg-selling-ez.pages.dev",
             "Access-Control-Request-Method": "GET",
         },
     )
     assert response.status_code == 200
-    assert response.headers.get("access-control-allow-origin") == "https://preview-123.nego-lah.pages.dev"
+    assert response.headers.get("access-control-allow-origin") == "https://preview-123.gg-selling-ez.pages.dev"
 
 
 def test_cors_rejects_unauthorized_domain():
@@ -80,7 +80,7 @@ def test_cors_production_mode_rejects_pages_dev(monkeypatch):
         blocked = prod_client.options(
             "/items",
             headers={
-                "Origin": "https://nego-lah.pages.dev",
+                "Origin": "https://gg-selling-ez.pages.dev",
                 "Access-Control-Request-Method": "GET",
             },
         )
@@ -130,7 +130,7 @@ def test_cors_does_not_let_browsers_send_cf_connecting_ip():
     response = client.options(
         "/items",
         headers={
-            "Origin": "https://nego-lah.pages.dev",
+            "Origin": "https://gg-selling-ez.pages.dev",
             "Access-Control-Request-Method": "GET",
             "Access-Control-Request-Headers": "CF-Connecting-IP",
         },

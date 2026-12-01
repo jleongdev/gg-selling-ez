@@ -1,16 +1,15 @@
 ---
 id: SPEC-116
-title: White-Box Security Audit Remediation (2026-11-20)
+title: White-Box Security Audit Remediation
 status: complete
 priority: high
-created: 2026-11-20
 tags: [security, billing, auth, negotiation, media, csp, audit]
 assigned: agent
 ---
 
 # Context & Objectives
 
-The 2026-11-20 white-box security audit (`docs/audits/2026-11-20-white-box-security-audit.md`)
+The  white-box security audit (`docs/audits/-white-box-security-audit.md`)
 identified ten findings (`SEC-16`..`SEC-25`), led by a re-authentication bypass on
 `POST /auth/password/reset` (High), unclamped LLM tool arguments in `evaluate_offer` (High),
 EXIF/GPS stripping bypass in `normalize_image` (Medium), incomplete session revocation on admin

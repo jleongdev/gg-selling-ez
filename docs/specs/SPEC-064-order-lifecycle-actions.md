@@ -3,7 +3,6 @@ id: SPEC-064
 title: Order Row Actions and the Shipment Modal
 status: complete
 priority: high
-created: 2026-09-10
 tags: [admin, orders, frontend, shipping, ux]
 assigned: agent
 ---

@@ -5,7 +5,7 @@ from core.env import RESEND_FORWARD_TO
 
 
 def test_send_purchase_receipt_success():
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = MagicMock()
         mock_response = MagicMock()
         mock_response.status_code = 200
@@ -31,7 +31,7 @@ def test_send_purchase_receipt_success():
 
 
 def test_send_seller_sale_alert_success():
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = MagicMock()
         mock_response = MagicMock()
         mock_response.status_code = 200
@@ -56,14 +56,14 @@ def test_send_seller_sale_alert_success():
         assert "RM150.00" in payload["html"]
         assert "buyer@example.com" in payload["html"]
         # Brand styling assertions
-        assert "#10b981" in payload["html"]
+        assert "#4f46e5" in payload["html"]
         assert "#f97316" not in payload["html"]
         assert "color: #ffffff" in payload["html"]
         assert "Item sold" in payload["html"]
 
 
 def test_send_unread_message_email_success():
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = MagicMock()
         mock_response = MagicMock()
         mock_response.status_code = 200
@@ -89,7 +89,7 @@ def test_send_unread_message_email_success():
 
 def _capture_send(fn, *args, **kwargs):
     """Run a sender against a mocked Resend and hand back its request payload."""
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = MagicMock()
         mock_response = MagicMock()
         mock_response.status_code = 200
@@ -144,7 +144,7 @@ def test_send_unread_digest_email_skips_empty_bodies():
 
 
 def test_send_human_transfer_alert_success():
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = MagicMock()
         mock_resp = MagicMock()
         mock_resp.status_code = 200
@@ -169,7 +169,7 @@ def test_send_human_transfer_alert_success():
         assert "Needs your response" in payload["html"]
         assert "Customer wants to speak to manager" in payload["html"]
         assert "_console/chats?user=user_test_456" in payload["html"]
-        assert "#10b981" in payload["html"]
+        assert "#4f46e5" in payload["html"]
 
 
 def test_send_email_gracefully_handles_no_api_key(monkeypatch):
@@ -179,7 +179,7 @@ def test_send_email_gracefully_handles_no_api_key(monkeypatch):
 
 
 def test_send_email_gracefully_handles_http_failure():
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = MagicMock()
         mock_client.post.side_effect = Exception("Connection timeout")
         mock_client_cls.return_value.__enter__.return_value = mock_client
@@ -249,8 +249,8 @@ def test_render_email_template_all_templates():
     assert "2 new messages" in digest
     assert "Can we meet tomorrow?" in digest
     assert "Or Friday?" in digest
-    # Same Ledger vocabulary as every other template (SPEC-049).
-    assert "#10b981" in digest
+    # Same gg-selling-ez Indigo vocabulary as every other template.
+    assert "#4f46e5" in digest
 
     transfer = email_service.render_email_template(
         "human_transfer_alert.html",
@@ -286,7 +286,7 @@ def test_email_template_renders_cdn_brand_logo():
     assert 'src="https://media.example.test/branding/logo.png"' in html
     assert "supabase" not in html
     assert "<img src=" in html
-    assert 'alt="Nego-lah"' in html
+    assert 'alt="gg-selling-ez"' in html
     assert 'width="24"' in html
 
 
@@ -296,7 +296,7 @@ def test_email_template_renders_cdn_brand_logo():
 
 
 def _resend_stub():
-    """The httpx.Client patch every sender test in this file uses."""
+    """The httpx2.Client patch every sender test in this file uses."""
     mock_client = MagicMock()
     mock_response = MagicMock()
     mock_response.status_code = 200
@@ -328,7 +328,7 @@ SHIPPED_ORDER = {
 
 
 def test_send_shipment_notice_carries_the_courier_and_a_track_button():
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = _resend_stub()
         mock_client_cls.return_value.__enter__.return_value = mock_client
 
@@ -347,7 +347,7 @@ def test_send_shipment_notice_carries_the_courier_and_a_track_button():
 
 
 def test_send_shipment_notice_derives_a_missing_tracking_url():
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = _resend_stub()
         mock_client_cls.return_value.__enter__.return_value = mock_client
 
@@ -358,7 +358,7 @@ def test_send_shipment_notice_derives_a_missing_tracking_url():
 
 def test_send_shipment_notice_falls_back_to_the_chat_when_there_is_no_link():
     """An unknown courier still gets a usable email — just not a track button."""
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = _resend_stub()
         mock_client_cls.return_value.__enter__.return_value = mock_client
 
@@ -374,7 +374,7 @@ def test_send_shipment_notice_falls_back_to_the_chat_when_there_is_no_link():
 
 
 def test_send_shipment_notice_words_a_delivery_as_a_delivery():
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = _resend_stub()
         mock_client_cls.return_value.__enter__.return_value = mock_client
 
@@ -386,7 +386,7 @@ def test_send_shipment_notice_words_a_delivery_as_a_delivery():
 
 
 def test_send_shipment_notice_without_a_recipient_is_a_no_op():
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = _resend_stub()
         mock_client_cls.return_value.__enter__.return_value = mock_client
 
@@ -434,7 +434,7 @@ def _smtp_sink(mock_smtp_cls):
 def test_smtp_host_routes_mail_over_smtp_and_never_touches_resend(monkeypatch):
     monkeypatch.setattr(email_service, "SMTP_HOST", "localhost")
     monkeypatch.setattr(email_service, "SMTP_PORT", 1025)
-    with patch("httpx.Client") as mock_client_cls, patch("smtplib.SMTP") as mock_smtp_cls:
+    with patch("httpx2.Client") as mock_client_cls, patch("smtplib.SMTP") as mock_smtp_cls:
         mock_client_cls.side_effect = AssertionError("SMTP_HOST is set but the Resend path was taken")
 
         assert email_service.send_purchase_receipt("buyer@example.com", SMTP_ORDER) is True
@@ -450,16 +450,16 @@ def test_smtp_from_header_follows_the_fallback_chain(monkeypatch):
     monkeypatch.setattr(email_service, "SMTP_HOST", "localhost")
     monkeypatch.setattr(email_service, "SMTP_PORT", 1025)
 
-    monkeypatch.setattr(email_service, "SMTP_FROM", "Nego-Lah Dev <dev@negolah.my>")
+    monkeypatch.setattr(email_service, "SMTP_FROM", "gg-selling-ez Dev <dev@negolah.my>")
     with patch("smtplib.SMTP") as mock_smtp_cls:
         email_service.send_purchase_receipt("buyer@example.com", SMTP_ORDER)
-        assert _smtp_sink(mock_smtp_cls)["From"] == "Nego-Lah Dev <dev@negolah.my>"
+        assert _smtp_sink(mock_smtp_cls)["From"] == "gg-selling-ez Dev <dev@negolah.my>"
 
     monkeypatch.setattr(email_service, "SMTP_FROM", None)
     monkeypatch.setattr(email_service, "RESEND_FORWARD_FROM", None)
     with patch("smtplib.SMTP") as mock_smtp_cls:
         email_service.send_purchase_receipt("buyer@example.com", SMTP_ORDER)
-        assert _smtp_sink(mock_smtp_cls)["From"] == "Nego-Lah <noreply@negolah.my>"
+        assert _smtp_sink(mock_smtp_cls)["From"] == "gg-selling-ez <noreply@negolah.my>"
 
 
 def test_smtp_failure_is_swallowed_not_raised(monkeypatch):
@@ -475,7 +475,7 @@ def test_smtp_failure_is_swallowed_not_raised(monkeypatch):
 def test_no_smtp_host_keeps_the_resend_path(monkeypatch):
     """Production never sets SMTP_HOST — its sends must keep going to Resend."""
     monkeypatch.setattr(email_service, "SMTP_HOST", None)
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = MagicMock()
         mock_response = MagicMock()
         mock_response.status_code = 200
@@ -492,8 +492,8 @@ def test_no_smtp_host_keeps_the_resend_path(monkeypatch):
 
 
 def test_resend_sends_from_the_verified_domain_sender_only(monkeypatch):
-    monkeypatch.setattr(email_service, "RESEND_FORWARD_FROM", "Nego-Lah <receipts@negolah.my>")
-    with patch("httpx.Client") as mock_client_cls:
+    monkeypatch.setattr(email_service, "RESEND_FORWARD_FROM", "gg-selling-ez <receipts@negolah.my>")
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = MagicMock()
         mock_response = MagicMock()
         mock_response.status_code = 200
@@ -502,14 +502,14 @@ def test_resend_sends_from_the_verified_domain_sender_only(monkeypatch):
 
         assert email_service.send_purchase_receipt("buyer@example.com", SMTP_ORDER) is True
         payload = mock_client.post.call_args.kwargs.get("json")
-        assert payload["from"] == "Nego-Lah <receipts@negolah.my>"
+        assert payload["from"] == "gg-selling-ez <receipts@negolah.my>"
 
 
 def test_resend_without_a_sender_fails_closed(monkeypatch):
     """No verified sender configured → refuse to send. The old behaviour of
     retrying through the onboarding@resend.dev sandbox address is gone."""
     monkeypatch.setattr(email_service, "RESEND_FORWARD_FROM", None)
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client_cls.side_effect = AssertionError("must not attempt any send without a sender")
         assert email_service.send_purchase_receipt("buyer@example.com", SMTP_ORDER) is False
 
@@ -517,7 +517,7 @@ def test_resend_without_a_sender_fails_closed(monkeypatch):
 def test_admin_alerts_go_to_admin_notify_email(monkeypatch):
     """The admin inbox is an ops concern, not a Resend one (SPEC-074 Phase 2)."""
     monkeypatch.setattr(email_service, "ADMIN_NOTIFY_EMAIL", "ops@example.com")
-    with patch("httpx.Client") as mock_client_cls:
+    with patch("httpx2.Client") as mock_client_cls:
         mock_client = MagicMock()
         mock_response = MagicMock()
         mock_response.status_code = 200

@@ -87,6 +87,7 @@ def init_sentry(is_prod: bool = False):
 
     from sentry_sdk.integrations.fastapi import FastApiIntegration
     from sentry_sdk.integrations.httpx import HttpxIntegration
+    from sentry_sdk.integrations.httpx2 import Httpx2Integration
     from sentry_sdk.integrations.logging import LoggingIntegration
     from sentry_sdk.integrations.redis import RedisIntegration
     from sentry_sdk.scrubber import DEFAULT_DENYLIST, EventScrubber
@@ -126,6 +127,7 @@ def init_sentry(is_prod: bool = False):
             FastApiIntegration(transaction_style="endpoint"),
             RedisIntegration(),
             HttpxIntegration(),
+            Httpx2Integration(),
             LoggingIntegration(
                 level=logging.INFO,
                 event_level=logging.ERROR,

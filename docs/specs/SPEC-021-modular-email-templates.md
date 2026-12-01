@@ -3,7 +3,6 @@ id: SPEC-021
 title: Modular Email Template Architecture with Jinja2
 status: complete
 priority: medium
-created: 2026-09-05
 tags: [email, jinja2, refactor, architecture, templates]
 assigned: agent
 ---

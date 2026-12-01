@@ -16,7 +16,7 @@ import time
 
 import pytest
 from fastapi import Depends, FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 from core.cache import cache_ban_status
 from core.csrf import USER_SCOPE, generate_csrf_token, verify_user_csrf_token

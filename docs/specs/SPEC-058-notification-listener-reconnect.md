@@ -3,7 +3,6 @@ id: SPEC-058
 title: Notification Listener Reconnect (Hot-Spin Fix)
 status: complete
 priority: high
-created: 2026-09-10
 tags: [notifications, redis, reliability, performance]
 assigned: agent
 ---

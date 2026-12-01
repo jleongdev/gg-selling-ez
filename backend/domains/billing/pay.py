@@ -19,7 +19,7 @@ def create_checkout_session(
             listed price (SPEC-047).
         item_id: Your database item ID (for tracking)
         user_id: User ID of the buyer (optional, for webhook tracking)
-        customer_email: The buyer's Nego-Lah account email. Pre-fills the Stripe
+        customer_email: The buyer's gg-selling-ez account email. Pre-fills the Stripe
             checkout so the receipt (SPEC-048) always has a deliverable address
             that matches the account, not just whatever they type on Stripe.
 

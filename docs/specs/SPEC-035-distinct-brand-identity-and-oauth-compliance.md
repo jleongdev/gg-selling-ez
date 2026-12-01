@@ -3,13 +3,12 @@ id: SPEC-035
 title: Distinct Brand Identity, Vector Overhaul, and Google OAuth Compliance
 status: complete
 priority: high
-created: 2026-09-06
 tags: [frontend, branding, oauth, assets, ui, design]
 assigned: agent
 ---
 
 # Context & Objectives
-Google Trust & Safety rejected the Nego-Lah OAuth app verification under the **Branding Guidelines** policy:
+Google Trust & Safety rejected the gg-selling-ez OAuth app verification under the **Branding Guidelines** policy:
 > *"Your logo does not uniquely identify your brand and identity. Configure your app with a logo that reflects your identity and does not impersonate any other brand."*
 
 The previous asset set employed a generic speech balloon squircle with a standard sans-serif letter "N", a white dot, and a 4-point star. Single-letter glyphs on standard geometric shapes are flagged by Google reviewers as generic clip art or lacking distinct brand identity. Additionally, Google requires that the logo uploaded to the Google Cloud Console OAuth consent screen matches the logo rendered on the verified website domain and unmistakably represents the application.
@@ -21,7 +20,7 @@ This specification establishes:
    - `mark.svg`: Zero-palette, `currentColor`-only stroke silhouette for `i-nego-mark` chat tool indicators.
    - `spa-loading-template.html`: Inline SVG matching the new geometry with 3D jump-and-spin loading keyframes.
 3. **Compliant Public Asset Suite**:
-   - `frontend/public/google-oauth-logo.png`: 512×512 (1:1 square) dedicated high-fidelity badge asset featuring the bespoke monogram and explicit "NEGO-LAH" wordmark.
+   - `frontend/public/google-oauth-logo.png`: 512×512 (1:1 square) dedicated high-fidelity badge asset featuring the bespoke monogram and explicit "gg-selling-ez" wordmark.
    - Standard PWA & favicon suite (`icon-512.png`, `icon-192.png`, `apple-touch-icon.png`, `favicon.svg`, `favicon.ico`, `og-image.png`).
 
 # Acceptance Criteria
@@ -42,14 +41,14 @@ This specification establishes:
 - **OAuth Screen Badge (`public/google-oauth-logo.png`)**:
   - Dimensions: 512×512 PNG, square, <1MB.
   - Background: Gradient emerald rounded squircle (`#064e3b` to `#022c22`).
-  - Foreground: High-contrast interlocking negotiation monogram and high-legibility "NEGO-LAH" typography.
+  - Foreground: High-contrast interlocking negotiation monogram and high-legibility "gg-selling-ez" typography.
 
-> **Verified 2026-10-07.** `AppLogo.vue` (`size`, `hideText`), `assets/icons/mark.svg`, the loader
+> **Verified .** `AppLogo.vue` (`size`, `hideText`), `assets/icons/mark.svg`, the loader
 > template and every public icon exist, and `AppLogo.test.ts`, `brandMarkIcon.test.ts`,
 > `spaLoadingTemplate.test.ts` and `pwa.test.ts` pass. The shipped mark is a speech bubble holding an
 > "N" with a deal spark, not the two interlocking bubbles described above. `google-oauth-logo.png`
-> was the one missing asset; it was generated on 2026-10-07 from `icon-512.png` on the emerald
-> gradient squircle with the "NEGO-LAH" wordmark. Uploading it to the Google OAuth consent screen
+> was the one missing asset; it was generated on  from `icon-512.png` on the emerald
+> gradient squircle with the "gg-selling-ez" wordmark. Uploading it to the Google OAuth consent screen
 > is a manual console step.
 
 # Test-Driven Development (TDD) Scenarios

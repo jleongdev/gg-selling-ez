@@ -3,7 +3,6 @@ id: SPEC-105
 title: One Floor-Price Resolver, Fail-Closed When the Seller Sets None
 status: complete
 priority: high
-created: 2026-10-11
 tags: [catalog, negotiation, billing, pricing]
 assigned: agent
 ---

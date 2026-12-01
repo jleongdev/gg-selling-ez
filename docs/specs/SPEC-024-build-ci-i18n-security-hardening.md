@@ -3,13 +3,12 @@ id: SPEC-024
 title: Build Cache Optimization, Gold-Standard CI/CD, Full i18n Coverage, and Security Defense
 status: complete
 priority: high
-created: 2026-09-05
 tags: [devops, docker, ci-cd, i18n, security, middleware, fastapi, nuxt]
 assigned: agent
 ---
 
 # Context & Objectives
-To ensure production readiness, reliability, and security for the Nego-Lah marketplace:
+To ensure production readiness, reliability, and security for the gg-selling-ez marketplace:
 1. **Docker & Build Cache Optimization**: Minimize image rebuild times and adhere to CIS Docker Benchmarks by compiling Python bytecode ahead of time, using BuildKit cache mounts, pruning Docker build contexts, and running as a non-root user.
 2. **CI/CD Pipeline Hardening**: Modernize GitHub Actions to gold standards with PR triggers, concurrency controls to prevent deployment stampedes, decoupled parallel test/audit jobs, and least-privilege permissions.
 3. **Complete i18n Coverage & Parity**: Eliminate hardcoded strings across admin views and static routes in English, Malay, and Chinese, backed by an automated Vitest regression suite to enforce 100% key parity and prevent future leaks.

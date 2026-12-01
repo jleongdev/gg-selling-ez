@@ -347,21 +347,18 @@ def test_analyze_scraped_prices_empty_items_delegates_to_estimate_price(monkeypa
 # get_market_valuation / _estimate_price -- Gemini Google Search Grounding
 # ---------------------------------------------------------------------------
 def _make_fake_chat_model(content):
-    """Build a fake replacement for `ChatGoogleGenerativeAI` whose
-    `.bind(tools=...).invoke([...])` returns an object with `.content`."""
+    """Build a fake replacement for `ChatOpenAI` whose `.invoke([...])` returns an object with `.content`."""
     from unittest.mock import MagicMock
 
     fake_response = MagicMock()
     fake_response.content = content
 
-    fake_grounded_model = MagicMock()
-    fake_grounded_model.invoke.return_value = fake_response
-
     fake_model_instance = MagicMock()
-    fake_model_instance.bind.return_value = fake_grounded_model
+    fake_model_instance.invoke.return_value = fake_response
+    fake_model_instance.bind.return_value = fake_model_instance
 
     fake_class = MagicMock(return_value=fake_model_instance)
-    return fake_class, fake_model_instance, fake_grounded_model
+    return fake_class, fake_model_instance, fake_model_instance
 
 
 def test_get_market_valuation_success_parses_plain_json(monkeypatch):
@@ -374,7 +371,7 @@ def test_get_market_valuation_success_parses_plain_json(monkeypatch):
         }
     )
     fake_class, fake_instance, fake_grounded = _make_fake_chat_model(content)
-    monkeypatch.setattr("langchain_google_genai.ChatGoogleGenerativeAI", fake_class)
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", fake_class)
 
     svc = MarketPriceService()
     result = svc.get_market_valuation("iPhone 13", condition="good", category="electronics")
@@ -389,8 +386,7 @@ def test_get_market_valuation_success_parses_plain_json(monkeypatch):
         "category_detected": "electronics",
         "condition_used": "good",
     }
-    # Confirms grounding tool was wired up correctly.
-    fake_instance.bind.assert_called_once_with(tools=[{"google_search": {}}])
+    fake_grounded.invoke.assert_called_once()
     fake_grounded.invoke.assert_called_once()
 
 
@@ -404,7 +400,7 @@ def test_get_market_valuation_success_category_none_reports_unknown(monkeypatch)
         }
     )
     fake_class, _, _ = _make_fake_chat_model(content)
-    monkeypatch.setattr("langchain_google_genai.ChatGoogleGenerativeAI", fake_class)
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", fake_class)
 
     svc = MarketPriceService()
     result = svc.get_market_valuation("some widget", condition="good", category=None)
@@ -427,7 +423,7 @@ def test_get_market_valuation_success_strips_markdown_code_fences(monkeypatch):
         + "\n```"
     )
     fake_class, _, _ = _make_fake_chat_model(content)
-    monkeypatch.setattr("langchain_google_genai.ChatGoogleGenerativeAI", fake_class)
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", fake_class)
 
     svc = MarketPriceService()
     result = svc._estimate_price("widget", "good", "other")
@@ -447,7 +443,7 @@ def test_get_market_valuation_success_extracts_json_amid_surrounding_text(monkey
     )
     content = f"Here is my analysis:\n{payload}\nHope that helps!"
     fake_class, _, _ = _make_fake_chat_model(content)
-    monkeypatch.setattr("langchain_google_genai.ChatGoogleGenerativeAI", fake_class)
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", fake_class)
 
     svc = MarketPriceService()
     result = svc._estimate_price("widget", "good", "other")
@@ -473,7 +469,7 @@ def test_get_market_valuation_success_content_as_list_of_dict_parts(monkeypatch)
     # silently skipped by the join logic rather than raising.
     content = ["prefix text ", {"other": "ignored"}, {"text": payload}]
     fake_class, _, _ = _make_fake_chat_model(content)
-    monkeypatch.setattr("langchain_google_genai.ChatGoogleGenerativeAI", fake_class)
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", fake_class)
 
     svc = MarketPriceService()
     result = svc._estimate_price("widget", "good", "other")
@@ -487,7 +483,7 @@ def test_get_market_valuation_success_missing_json_fields_default_to_zero(monkey
     # should default to 0 via `data.get(..., 0)`.
     content = json.dumps({"market_average": 55.0, "min_price": 10.0})
     fake_class, _, _ = _make_fake_chat_model(content)
-    monkeypatch.setattr("langchain_google_genai.ChatGoogleGenerativeAI", fake_class)
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", fake_class)
 
     svc = MarketPriceService()
     result = svc._estimate_price("widget", "good", "other")
@@ -503,7 +499,7 @@ def test_get_market_valuation_falls_back_when_gemini_api_key_unset(monkeypatch):
     internally, which is caught by the broad except and routed to
     `_fallback_estimate_price` -- confirmed here by comparing against a
     direct call to that method with identical arguments."""
-    monkeypatch.setattr("core.env.GEMINI_API_KEY", None)
+    monkeypatch.setattr("core.env.ILMU_API_KEY", None)
 
     svc = MarketPriceService()
     expected = svc._fallback_estimate_price("gemini-less item", "good", "electronics")
@@ -519,7 +515,7 @@ def test_get_market_valuation_falls_back_on_malformed_json(monkeypatch):
     `json.loads` raise, which is caught by the broad except-clause and
     routed to `_fallback_estimate_price`."""
     fake_class, _, _ = _make_fake_chat_model("not valid json {broken")
-    monkeypatch.setattr("langchain_google_genai.ChatGoogleGenerativeAI", fake_class)
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", fake_class)
 
     svc = MarketPriceService()
     expected = svc._fallback_estimate_price("broken response item", "fair", "toys")
@@ -541,7 +537,7 @@ def test_get_market_valuation_falls_back_when_model_invoke_raises(monkeypatch):
     fake_model_instance = MagicMock()
     fake_model_instance.bind.return_value = fake_grounded_model
     fake_class = MagicMock(return_value=fake_model_instance)
-    monkeypatch.setattr("langchain_google_genai.ChatGoogleGenerativeAI", fake_class)
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", fake_class)
 
     svc = MarketPriceService()
     expected = svc._fallback_estimate_price("flaky item", "good", None)
@@ -557,7 +553,7 @@ def test_get_market_valuation_default_condition_is_good(monkeypatch):
     Forces the Gemini path to fail deterministically (unset API key) so the
     result comes from `_fallback_estimate_price`, then checks the default
     propagated all the way through as `condition_used`."""
-    monkeypatch.setattr("core.env.GEMINI_API_KEY", None)
+    monkeypatch.setattr("core.env.ILMU_API_KEY", None)
 
     svc = MarketPriceService()
     result = svc.get_market_valuation("anything", category="other")
@@ -581,14 +577,13 @@ async def test_aget_market_valuation_parses_the_grounded_response(monkeypatch):
         }
     )
     fake_class, fake_instance, fake_grounded = _make_fake_chat_model(content)
-    monkeypatch.setattr("langchain_google_genai.ChatGoogleGenerativeAI", fake_class)
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", fake_class)
 
     svc = MarketPriceService()
     result = await svc.aget_market_valuation("iPhone 13", condition="good", category="electronics")
 
     assert result == svc.get_market_valuation("iPhone 13", condition="good", category="electronics")
     assert result["source"] == "Google Search (AI)"
-    fake_instance.bind.assert_called_with(tools=[{"google_search": {}}])
     assert fake_grounded.invoke.call_count == 2  # once here, once via the sync twin above
 
 
@@ -599,7 +594,7 @@ async def test_aget_market_valuation_falls_back_when_the_model_raises(monkeypatc
     fake_grounded_model.invoke.side_effect = RuntimeError("network is down")
     fake_model_instance = MagicMock()
     fake_model_instance.bind.return_value = fake_grounded_model
-    monkeypatch.setattr("langchain_google_genai.ChatGoogleGenerativeAI", MagicMock(return_value=fake_model_instance))
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", MagicMock(return_value=fake_model_instance))
 
     svc = MarketPriceService()
     result = await svc.aget_market_valuation("flaky item", condition="good", category=None)
@@ -609,7 +604,7 @@ async def test_aget_market_valuation_falls_back_when_the_model_raises(monkeypatc
 
 
 async def test_aget_market_valuation_falls_back_without_an_api_key(monkeypatch):
-    monkeypatch.setattr("core.env.GEMINI_API_KEY", None)
+    monkeypatch.setattr("core.env.ILMU_API_KEY", None)
 
     svc = MarketPriceService()
     result = await svc.aget_market_valuation("anything", category="other")
@@ -639,11 +634,9 @@ async def test_aget_market_valuation_does_not_block_the_event_loop(monkeypatch):
         )
         return response
 
-    fake_grounded_model = MagicMock()
-    fake_grounded_model.invoke = slow_invoke
     fake_model_instance = MagicMock()
-    fake_model_instance.bind.return_value = fake_grounded_model
-    monkeypatch.setattr("langchain_google_genai.ChatGoogleGenerativeAI", MagicMock(return_value=fake_model_instance))
+    fake_model_instance.invoke = slow_invoke
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", MagicMock(return_value=fake_model_instance))
 
     svc = MarketPriceService()
     task = asyncio.create_task(svc.aget_market_valuation("widget"))

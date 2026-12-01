@@ -3,7 +3,6 @@ id: SPEC-039
 title: Transactional Email Design Overhaul & Item Name Resolution
 status: complete
 priority: high
-created: 2026-09-05
 tags: [backend, email, stripe, fulfillment, branding]
 assigned: agent
 ---
@@ -12,9 +11,9 @@ assigned: agent
 > number, which broke traceability. Content unchanged.
 
 # Context & Objectives
-In Nego-Lah's admin/seller sale notification emails:
+In gg-selling-ez's admin/seller sale notification emails:
 1. The item name displayed in the subject and table body was resolving to generic `"Item"` instead of the actual item name because Stripe PaymentLink metadata omitted `item_name`, and fulfillment did not query the database as a fallback.
-2. The email template relied on mismatched brand colors (orange `#f97316` and amber `#fef3c7`) rather than Nego-Lah's primary emerald green profile (`#10b981`, `#059669`).
+2. The email template relied on mismatched brand colors (orange `#f97316` and amber `#fef3c7`) rather than gg-selling-ez's primary emerald green profile (`#10b981`, `#059669`).
 3. Call-to-action (CTA) buttons lacked inline `#ffffff` styling on the anchor tag, causing email clients (such as Gmail) to render visited links in default purple (`#551a8b`) over the background.
 
 This specification establishes:
@@ -24,7 +23,7 @@ This specification establishes:
 # Acceptance Criteria
 - [x] `backend/agent/tools/payment.py` sets `"item_name": item_name` in `stripe.PaymentLink.create` metadata.
 - [x] `backend/payment/fulfillment.py` detects missing, empty, or `"Item"` names and resolves the actual name from the `items` table using `item_id`.
-- [x] `backend/services/email_service.py` templates use Nego-Lah brand colors (emerald green `#10b981` / `#059669`, background `#fafafa`, card `#ffffff`, slate text `#09090b` / `#111827`) and contain 0 references to orange `#f97316`.
+- [x] `backend/services/email_service.py` templates use gg-selling-ez brand colors (emerald green `#10b981` / `#059669`, background `#fafafa`, card `#ffffff`, slate text `#09090b` / `#111827`) and contain 0 references to orange `#f97316`.
 - [x] All CTA buttons in `backend/services/email_service.py` contain inline `color: #ffffff !important; text-decoration: none !important;` and `background-color: #10b981` to prevent visited link purple rendering.
 - [x] All backend tests pass, lint passes with 0 errors.
 

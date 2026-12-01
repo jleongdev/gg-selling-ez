@@ -3,7 +3,6 @@ id: SPEC-016
 title: Negotiated Price, Checkout Hand-off and Outcome UX, and Stripe SDK v15 Compatibility
 status: complete
 priority: high
-created: 2026-09-05
 tags: [frontend, backend, payment, stripe, chat, i18n, ui]
 assigned: agent
 ---

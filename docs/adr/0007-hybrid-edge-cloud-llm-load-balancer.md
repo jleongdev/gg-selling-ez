@@ -1,13 +1,12 @@
 # ADR-0007: Hybrid Edge-Cloud LLM Load Balancer with Atomic Concurrency Leases
 
 - Status: Accepted
-- Date: 2026-09-05
 - Deciders: Terry (owner), AI Agent
 - Consulted: SPEC-001, SPEC-020, ADR-0003
 
 ## Context
 
-Nego-Lah features an autonomous negotiation agent powered by an AI model. For portfolio demonstration and real-world deployment, the primary model (`Qwen3.6-35B-A3B-4bit`) is self-hosted on an Apple Silicon M5 MacBook Pro (32GB Unified Memory) and exposed via Cloudflare Tunnel (`https://llm.negolah.my`). The API server runs on an **AWS Lightsail** instance (FastAPI + Redis + Caddy).
+gg-selling-ez features an autonomous negotiation agent powered by an AI model. For portfolio demonstration and real-world deployment, the primary model (`Qwen3.6-35B-A3B-4bit`) is self-hosted on an Apple Silicon M5 MacBook Pro (32GB Unified Memory) and exposed via Cloudflare Tunnel (`https://llm.negolah.my`). The API server runs on an **AWS Lightsail** instance (FastAPI + Redis + Caddy).
 
 Up to 20 users are expected to test the application concurrently during demonstrations and evaluations. 
 

@@ -1,6 +1,6 @@
 # Supabase
 
-Database schema, RLS, and storage policies for Nego-lah, managed with the
+Database schema, RLS, and storage policies for gg-selling-ez, managed with the
 [Supabase CLI](https://supabase.com/docs/guides/cli).
 
 ## Security model

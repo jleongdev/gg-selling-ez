@@ -74,6 +74,7 @@ TABLE_OWNER: dict[str, str] = {
     "chat_settings": "negotiation",
     "user_profiles": "identity",
     "admin_audit_log": "identity",
+    "telegram_sellers": "identity",
     # Pre-SPEC-043 chat history (one row per user, messages in a jsonb array).
     # Superseded by `messages`, backfilled from, and never dropped — so it is
     # still negotiation's, and saying so is what keeps a stray query to it from

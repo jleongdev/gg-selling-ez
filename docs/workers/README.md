@@ -1,6 +1,6 @@
 # Background Work
 
-Nego-Lah runs on one 2 GB instance, so there is no Celery, cron container or worker fleet.
+gg-selling-ez runs on one 2 GB instance, so there is no Celery, cron container or worker fleet.
 Everything that is not a request runs inside the FastAPI process, started and stopped by the
 `lifespan` handler in [`backend/main.py`](../../backend/main.py). Living document.
 

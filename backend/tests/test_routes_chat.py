@@ -870,7 +870,7 @@ async def test_chat_stream_multipart_ignores_non_file_field_under_files_key(
     monkeypatch.setattr("domains.negotiation.bot.chat_stream", fake_chat_stream)
     monkeypatch.setattr("domains.negotiation.routes.track_ai_tokens", lambda *a, **k: None)
 
-    # httpx encodes `data` fields before `files` fields; both share the
+    # httpx2 encodes `data` fields before `files` fields; both share the
     # "files" form key, so the plain string arrives as one part (no
     # filename) and the upload arrives as a second, separate part.
     resp = await client.post(

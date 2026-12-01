@@ -20,6 +20,7 @@ import secrets
 import time
 
 import httpx
+import httpx2
 from fastapi import Request, Response
 from supabase_auth.errors import AuthApiError, AuthRetryableError
 
@@ -218,7 +219,7 @@ def _refresh(sid: str, session: dict) -> dict:
 
 
 def _is_transient(error: Exception) -> bool:
-    if isinstance(error, (AuthRetryableError, httpx.TransportError)):
+    if isinstance(error, (AuthRetryableError, httpx2.TransportError, httpx.TransportError)):
         return True
     return isinstance(error, AuthApiError) and (error.status or 0) >= 500
 

@@ -9,7 +9,7 @@ the first yield — was left in the transcript looking like a question the selle
 ignored.
 
 These tests drive the endpoint's generator directly rather than going through
-the ASGI client: closing an `httpx` response is not the same event as the
+the ASGI client: closing an `httpx2` response is not the same event as the
 server-side generator being closed, and it is precisely the server-side close
 that used to kill the turn.
 """

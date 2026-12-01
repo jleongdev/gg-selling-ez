@@ -1,16 +1,15 @@
 ---
 id: SPEC-104
-title: Security Audit Remediation (2026-10-07)
+title: Security Audit Remediation
 status: in-progress
 priority: high
-created: 2026-10-07
 tags: [security, edge, identity, telemetry, agent, pwa]
 assigned: agent
 ---
 
 # Context & Objectives
 
-The [2026-10-07 security audit](../audits/2026-10-07-security-audit.md) reported nine findings.
+The  security audit reported nine findings.
 Each was checked against the code before fixing; where the audit's mechanism or impact was wrong,
 the fix targets what is actually true, and the verdict is recorded here.
 
@@ -60,7 +59,7 @@ echoed, since on a mismatch it may be the zone's real secret). On that mark the 
 `caddy.env`, recreates Caddy alone (`--no-deps`, on the deployed tag; check off) and fails red,
 naming the `cf-ray` (or its absence) and the mark. Any other non-200 is a `::warning::` and leaves the check on: Cloudflare answers some requests
 itself (Bot Fight Mode challenges a datacenter IP with a 403 and `cf-mitigated: challenge`), and
-that says nothing about the Transform Rule. The first guard keyed on a bare 403. On 2026-10-07 it
+that says nothing about the Transform Rule. The first guard keyed on a bare 403. On  it
 disarmed the check on a 403 nobody could attribute. Its `up caddy` also recreated the backend
 without the tag, so production ran `:latest`, which the SHA-pinned deploy never pulls.
 
@@ -80,11 +79,11 @@ issues a new secret.
 | `mismatched` | yes | The rule sends a value other than Infisical's | Same: the script rewrites the rule from Infisical's value |
 | either | no | The probe reached Caddy without crossing Cloudflare | Proxy `api.negolah.my` (orange cloud); remove any local `/etc/hosts` entry on the server |
 
-- [x] Rollout script run (2026-10-07): rule and Infisical secret in place, values match
-- [ ] The next backend deploy is green. The `537315c` deploy (2026-10-07) got Caddy's own refusal
+- [x] Rollout script run: rule and Infisical secret in place, values match
+- [ ] The next backend deploy is green. The `537315c` deploy got Caddy's own refusal
   through the edge, before the mark said why; the check is off until the cause above is fixed.
-  The `f1347a6` deploy (2026-10-07) named it: no `cf-ray`. `api.negolah.my` was DNS-only and
-  resolved straight to Lightsail; the 2026-10-07 script run had probed the same way and seen 200.
+  The `f1347a6` deploy named it: no `cf-ray`. `api.negolah.my` was DNS-only and
+  resolved straight to Lightsail; the  script run had probed the same way and seen 200.
 - [ ] `api.negolah.my` set to Proxied, SSL/TLS Full (strict); the script re-run passes its checks
 - [ ] A `--resolve` request straight to the origin gets 403
 

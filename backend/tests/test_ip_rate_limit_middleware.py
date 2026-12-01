@@ -4,7 +4,7 @@ from collections.abc import AsyncGenerator
 import pytest
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 import core.limiter as limiter_module
 from core.cache import redis_client

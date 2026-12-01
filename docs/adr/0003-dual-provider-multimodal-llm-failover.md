@@ -1,12 +1,11 @@
 # ADR-0003: Dual-Provider Multimodal LLM Factory with Dynamic Failover
 
 - Status: Accepted
-- Date: 2026-09-04
 - Deciders: Terry (owner), AI Agent
 
 ## Context
 
-Nego-Lah uses AI for autonomous price negotiations and listing image analysis. We wanted to leverage a self-hosted vision-language model (`Qwen3.6-35B-A3B`) hosted on local hardware or exposed via Cloudflare Tunnel (`https://llm.negolah.my`), while maintaining high availability via Google Gemini (`gemini-3.8-flash`).
+gg-selling-ez uses AI for autonomous price negotiations and listing image analysis. We wanted to leverage a self-hosted vision-language model (`Qwen3.6-35B-A3B`) hosted on local hardware or exposed via Cloudflare Tunnel (`https://llm.negolah.my`), while maintaining high availability via Google Gemini (`gemini-3.8-flash`).
 
 The self-hosted model container is run on-demand (may be started or stopped at any time), so the backend must not crash or delay customer interactions when the local instance is offline.
 

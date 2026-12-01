@@ -3,7 +3,6 @@ id: SPEC-053
 title: Durable Admin Conversation Read State (Mark as Read)
 status: complete
 priority: medium
-created: 2026-09-09
 tags: [admin, console, chat, ux]
 assigned: agent
 ---

@@ -3,7 +3,6 @@ id: SPEC-111
 title: Re-Sold Items Refund, Dead Sub-Agents Go, Errors Stop Leaking
 status: complete
 priority: medium
-created: 2026-10-27
 tags: [billing, agent, security, cache, cleanup]
 assigned: agent
 ---

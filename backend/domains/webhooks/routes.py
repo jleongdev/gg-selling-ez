@@ -5,7 +5,7 @@ import json
 import re
 from email import policy as email_policy
 
-import httpx
+import httpx2
 from fastapi import APIRouter, HTTPException, Request
 from svix.webhooks import Webhook, WebhookVerificationError
 
@@ -83,7 +83,7 @@ async def resend_webhook(request: Request):
     logger.info(f"Inbound email received — to={recipient_tag} from={sender} subject={subject!r}")
 
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx2.AsyncClient() as client:
             auth_headers = {"Authorization": f"Bearer {RESEND_API_KEY}"}
 
             # The webhook payload only carries metadata (from/to/subject/etc.) —
@@ -163,7 +163,7 @@ async def resend_webhook(request: Request):
                 timeout=30,
             )
             response.raise_for_status()
-    except httpx.HTTPError as e:
+    except httpx2.HTTPError as e:
         logger.error(f"Failed to fetch/forward inbound email: {e}")
         raise HTTPException(status_code=503, detail="Forwarding failed, retry") from e
 

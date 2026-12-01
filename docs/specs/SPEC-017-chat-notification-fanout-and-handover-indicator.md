@@ -3,7 +3,6 @@ id: SPEC-017
 title: Chat Notification Fan-out, Self-Notification, and Hand-over Indicator
 status: complete
 priority: high
-created: 2026-09-05
 tags: [frontend, backend, chat, notifications, sse, realtime]
 assigned: agent
 ---

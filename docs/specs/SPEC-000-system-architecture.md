@@ -1,16 +1,15 @@
 ---
 id: SPEC-000
-title: Nego-Lah System Architecture & AI Negotiation Engine
+title: gg-selling-ez System Architecture & AI Negotiation Engine
 status: complete
 priority: high
-created: 2026-09-04
 tags: [architecture, leanspec, system-design, dual-llm, modular-monolith, langgraph]
 assigned: agent
 ---
 
 # Context & Objectives
 
-Nego-Lah is an autonomous second-hand marketplace designed to automate price negotiations between buyers and sellers. It removes lowballer fatigue and manual messaging by employing an autonomous AI bargaining agent.
+gg-selling-ez is an autonomous second-hand marketplace designed to automate price negotiations between buyers and sellers. It removes lowballer fatigue and manual messaging by employing an autonomous AI bargaining agent.
 
 To support high-throughput, low-latency, and cost-effective AI interactions while remaining resilient, the platform operates on a **hybrid edge/cloud dual-LLM architecture** and a **modular monolith** backend hosted within a 2 GB VPS envelope.
 

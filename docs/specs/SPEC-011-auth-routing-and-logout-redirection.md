@@ -3,7 +3,6 @@ id: SPEC-011
 title: Auth Routing and Context-Aware Logout Redirection
 status: complete
 priority: medium
-created: 2026-09-05
 tags: [frontend, nuxt, auth, routing, navigation]
 assigned: agent
 ---

@@ -1,4 +1,4 @@
--- Baseline schema for Nego-lah.
+-- Baseline schema for gg-selling-ez.
 --
 -- Authoritative reproduction of every table/column the application reads or writes,
 -- derived from the backend's actual data access. Uses CREATE TABLE IF NOT EXISTS so

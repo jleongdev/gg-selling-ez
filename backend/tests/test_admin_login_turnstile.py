@@ -23,7 +23,7 @@ has a password, an emailed OTP, and rate limiting under it.
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
+import httpx2
 import pytest
 from fastapi import HTTPException
 
@@ -90,7 +90,7 @@ async def test_a_rejected_token_is_refused(prod_turnstile):
     response = MagicMock(status_code=200)
     response.json.return_value = {"success": False, "error-codes": ["invalid-input-response"]}
 
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as post:
+    with patch("httpx2.AsyncClient.post", new_callable=AsyncMock) as post:
         post.return_value = response
         with pytest.raises(HTTPException) as exc:
             await verify_turnstile(x_turnstile_token="a-token")
@@ -101,9 +101,9 @@ async def test_a_rejected_token_is_refused(prod_turnstile):
 @pytest.mark.parametrize(
     "failure",
     [
-        httpx.ConnectError("no route to host"),
-        httpx.ReadTimeout("siteverify took too long"),
-        httpx.RemoteProtocolError("connection closed"),
+        httpx2.ConnectError("no route to host"),
+        httpx2.ReadTimeout("siteverify took too long"),
+        httpx2.RemoteProtocolError("connection closed"),
     ],
     ids=["connect-error", "timeout", "protocol-error"],
 )
@@ -111,7 +111,7 @@ async def test_an_unreachable_cloudflare_does_not_lock_the_operator_out(prod_tur
     """No verdict was returned, so there is nothing to fail closed on. Refusing
     here would mean a Cloudflare outage takes the admin console down with it,
     and the console is what the AI hands conversations to."""
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as post:
+    with patch("httpx2.AsyncClient.post", new_callable=AsyncMock) as post:
         post.side_effect = failure
         assert await verify_turnstile(x_turnstile_token="a-token") is True
 
@@ -121,7 +121,7 @@ async def test_a_malformed_siteverify_body_is_treated_as_an_outage(prod_turnstil
     response = MagicMock(status_code=200)
     response.json.side_effect = ValueError("not json")
 
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as post:
+    with patch("httpx2.AsyncClient.post", new_callable=AsyncMock) as post:
         post.return_value = response
         assert await verify_turnstile(x_turnstile_token="a-token") is True
 

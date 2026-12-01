@@ -3,7 +3,6 @@ id: SPEC-067
 title: The Notification Stream Has To Come Back On Its Own
 status: complete
 priority: high
-created: 2026-09-10
 tags: [chat, notifications, frontend, sse]
 assigned: agent
 ---

@@ -3,7 +3,6 @@ id: SPEC-095
 title: Boundary Enforcement Covers the Whole Backend
 status: complete
 priority: medium
-created: 2026-09-18
 tags: [backend, architecture, modular-monolith, boundaries, testing]
 assigned: agent
 ---

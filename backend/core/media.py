@@ -11,7 +11,7 @@ resolve to the same object on the CDN without waiting for a rewrite.
 This is the only module that talks to object storage
 (`tests/test_core_media_boundary.py` enforces it).
 
-`MediaStore` speaks the S3 API to R2 with a small SigV4 signer over `httpx`
+`MediaStore` speaks the S3 API to R2 with a small SigV4 signer over `httpx2`
 rather than `boto3`, which would add tens of MB of RSS to every worker on a
 2 GB box for four calls. It is synchronous: callers already move storage round
 trips off the event loop with `asyncio.to_thread`.
@@ -25,7 +25,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from urllib.parse import quote
 
-import httpx
+import httpx2
 from defusedxml import ElementTree
 
 from core.env import (
@@ -100,7 +100,7 @@ class MediaStore:
         access_key_id: str,
         secret_access_key: str,
         bucket: str,
-        client: httpx.Client | None = None,
+        client: httpx2.Client | None = None,
         now: Callable[[], datetime] | None = None,
     ):
         self._account_id = account_id
@@ -151,7 +151,7 @@ class MediaStore:
         headers: dict[str, str] | None = None,
         query: dict[str, str] | None = None,
         allow: set[int] = frozenset(),
-    ) -> httpx.Response:
+    ) -> httpx2.Response:
         if not (self._account_id and self._access_key_id and self._secret_access_key and self._bucket):
             raise MediaStoreNotConfigured("R2 credentials are not set (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, …)")
         if key is not None and media_key(key) != key:
@@ -171,8 +171,8 @@ class MediaStore:
             response.raise_for_status()
         return response
 
-    def _default_client(self) -> httpx.Client:
-        self._client = httpx.Client(timeout=30.0)
+    def _default_client(self) -> httpx2.Client:
+        self._client = httpx2.Client(timeout=30.0)
         return self._client
 
     def _sign(self, method: str, host: str, path: str, canonical_query: str, body: bytes) -> dict[str, str]:

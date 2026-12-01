@@ -3,14 +3,13 @@ id: SPEC-114
 title: StripeClient v1 Checkout Fix & Generic Frontend Error Toasts
 status: complete
 priority: high
-created: 2026-11-19
 tags: [billing, stripe, frontend, ux]
 assigned: agent
 ---
 
 # Context & Objectives
 
-- **Broken Checkout (`POST /payment/checkout` -> HTTP 500):** Upgrading `stripe` to `16.0.0` / `17.0.0` (pinned API `2026-09-30.endive` / `2026-10-28.endive`) removed `payment_method_types` from `POST /v1/checkout/sessions`. `domains/billing/pay.py` still passed `payment_method_types=["card"]`, causing Stripe to reject every Buy Now session with `InvalidRequestError`.
+- **Broken Checkout (`POST /payment/checkout` -> HTTP 500):** Upgrading `stripe` to `16.0.0` / `17.0.0` (pinned API `.endive` / `.endive`) removed `payment_method_types` from `POST /v1/checkout/sessions`. `domains/billing/pay.py` still passed `payment_method_types=["card"]`, causing Stripe to reject every Buy Now session with `InvalidRequestError`.
 - **Deprecated Stripe SDK Patterns:** Backend modules and scripts relied on legacy global `stripe.api_key`, legacy static resource methods (`stripe.checkout.Session.create`, `stripe.PaymentLink.modify`, `stripe.Refund.create`, etc.), and `stripe.error.*` aliases instead of the supported `StripeClient` `.v1` namespace (`client.v1.*`, `client.construct_event`, top-level `stripe.*Error`).
 - **Raw HTTP Error Toasts in Frontend:** Error catch blocks across the Nuxt SPA fell back to `err.message`, surfacing raw `ofetch` `FetchError` strings (e.g. `[POST] "https://api.negolah.my/payment/checkout": 500 Internal Server Error`) or uncaught JS exception strings directly in user-facing toasts and error banners.
 

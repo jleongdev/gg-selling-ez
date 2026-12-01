@@ -3,7 +3,6 @@ id: SPEC-085
 title: Supabase User ID Resolution
 status: complete
 priority: high
-created: 2026-09-15
 tags: [frontend, auth, notifications, i18n]
 assigned: agent
 ---

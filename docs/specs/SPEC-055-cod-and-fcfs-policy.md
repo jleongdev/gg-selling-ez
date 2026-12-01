@@ -3,7 +3,6 @@ id: SPEC-055
 title: Cash-on-Delivery Refusal and First-Come-First-Served Policy
 status: complete
 priority: medium
-created: 2026-09-09
 tags: [agent, negotiation, policy, fulfilment]
 assigned: agent
 ---

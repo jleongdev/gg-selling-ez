@@ -1,6 +1,6 @@
-# Backend Agent Guide - Nego-Lah Modular Monolith
+# Backend Agent Guide - gg-selling-ez Modular Monolith
 
-This directory contains the core API backend for **Nego-Lah**, built with **FastAPI**, **Redis**, and **LangGraph**, deployed to an **AWS Lightsail** instance (2 GB RAM).
+This directory contains the core API backend for **gg-selling-ez**, built with **FastAPI**, **Redis**, and **LangGraph**, deployed to an **AWS Lightsail** instance (2 GB RAM).
 
 ---
 
@@ -36,13 +36,10 @@ backend/
 
 ## AI & LLM Engine Rules
 
-1. **Dynamic Availability & Failover (`domains/negotiation/llm_factory.py`):**
-   - The factory checks if the self-hosted local model (`Qwen3.6-35B-A3B`) is accessible via local IP or a Cloudflare Tunnel.
-   - The health status is probed asynchronously with a 1.5s timeout and cached in Redis for 30s to prevent per-request latency.
-   - If reachable: Return `ChatOpenAI` targeting `LOCAL_LLM_BASE_URL`.
-   - If unreachable or times out: Seamlessly fall back to `ChatGoogleGenerativeAI` (`gemini-3.8-flash`).
+1. **Cloud-Only ILMU AI (`domains/negotiation/llm_factory.py`):**
+   - All chat, negotiation, and vision turns route through YTL AI Labs' ILMU AI OpenAI-compatible endpoint (`ILMU_BASE_URL`, default `https://api.ilmu.ai/v1`).
+   - Uses `ChatOpenAI` with `ILMU_API_KEY`, `ILMU_MODEL` (`ilmu-v3.1`), and `ILMU_VISION_MODEL` (`ilmu-vision-v1.3`).
 2. **Native Multimodal Support:**
-   - Both `Qwen3.6-35B-A3B` and `Gemini` support native vision.
    - Format image payloads using the standard OpenAI schema: `{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,..."}}`.
    - Listing analysis in `image_analyzer.py` uses this unified multimodal format.
 

@@ -36,8 +36,6 @@ dist/
 build/
 *.egg-info/
 *.egg
-# Build-time source, not a build artifact: imported by frontend/nuxt.config.ts.
-!frontend/build/
 
 # ===== Logs =====
 *.log
@@ -49,23 +47,11 @@ logs/
 htmlcov/
 
 # ===== Project Specific =====
-stripe-backup-code.txt
 backend/data/
-# SPEC-045: large media is served from Cloudflare R2, never committed. Master
-# copies live outside the repo (see frontend/scripts/sync-media-r2.mjs).
-frontend/public/videos/
-*.mp4
-*.webm
-# ADR-0031: stock audio is licensed for use in the video, not redistribution.
-video/public/audio/
-video/out/
 
 # ===== Redis =====
 dump.rdb
 *.rdb
-
-# ===== Cloudflare =====
-.wrangler/
 
 # ===== Mise & Infisical =====
 .mise.local.toml
@@ -74,15 +60,7 @@ dump.rdb
 
 .agent/
 
-# ===== Sentry =====
-# Public repo: org/project slugs and auth tokens stay out of git. Sentry CLI
-# reads SENTRY_ORG / SENTRY_PROJECT / SENTRY_AUTH_TOKEN from Infisical instead.
-.sentryclirc
-
 coverage/
 htmlcov/
 .coverage
 coverage.xml
-# Playwright e2e output (SPEC-102 / #14)
-frontend/test-results/
-frontend/playwright-report/

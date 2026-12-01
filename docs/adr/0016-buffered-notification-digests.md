@@ -1,7 +1,6 @@
 # ADR-0016: Buffered Notification Digests over Per-Message Email
 
 - Status: Accepted
-- Date: 2026-09-09
 
 ## Context
 

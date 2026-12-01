@@ -1,7 +1,6 @@
 # ADR-0013: One "Ledger" Design System for All Transactional and Auth Emails
 
 - Status: Accepted
-- Date: 2026-09-09
 - Deciders: Terry (owner), AI Agent
 - Supersedes: the visual-design portions of SPEC-039 (transactional email design) and
   SPEC-007 (auth template markup). The Jinja architecture from SPEC-021 is unchanged.
@@ -10,7 +9,7 @@
 
 ## Context
 
-Nego-Lah sends seven templated emails: three Supabase auth templates
+gg-selling-ez sends seven templated emails: three Supabase auth templates
 (`magic_link`, `recovery`, `confirmation`) and four transactional templates
 (`purchase_receipt`, `seller_sale_alert`, `unread_message`, `human_transfer_alert`).
 They had drifted apart:
@@ -28,7 +27,7 @@ and Supabase mail in the same inbox.
 
 ### Decision Drivers
 
-- **One identity.** Every Nego-Lah email should look like it came from the same company.
+- **One identity.** Every gg-selling-ez email should look like it came from the same company.
 - **Trust over personality.** These are receipts, codes, and alerts — not marketing.
 - **Never dates.** The design should still look right in three years.
 - **Dark mode is not optional.** Apple Mail auto-inverts un-handled light templates.
@@ -55,7 +54,7 @@ the `components.html` macros, and all seven templates.
   accent `#047857` / `#34d399` · brand button `#10b981` (border `#059669`) ·
   danger `#b91c1c` / `#f87171`.
 - **Structure:** no card border, shadow, or radius — the card is the same colour as the
-  body. Inset 1px hairlines divide blocks. Logo top-left at 24px, wordmark "Nego-lah".
+  body. Inset 1px hairlines divide blocks. Logo top-left at 24px, wordmark "gg-selling-ez".
 - **One accent.** Emerald appears only on the button fill and inline links. The pill
   badge and hero amount are gone; status is a small label beside a 22×2px rule.
 - **Semantic ≠ brand.** `human_transfer_alert` uses `danger` red for its status line and

@@ -3,13 +3,12 @@ id: SPEC-049
 title: Transactional & Auth Email Visual Redesign ("Ledger" System)
 status: complete
 priority: medium
-created: 2026-09-09
 tags: [email, branding, design, jinja2, supabase]
 assigned: agent
 ---
 
 # Context & Objectives
-Nego-Lah's seven email templates read as consumer-grade: body copy centred, emoji in
+gg-selling-ez's seven email templates read as consumer-grade: body copy centred, emoji in
 subject lines (`🎉`, `🚨`), up to four competing green highlights per message, and two
 different grey palettes — `backend/templates/emails/base.html` uses slate
 (`#0f172a` / `#64748b` / `#f8fafc`) while the Supabase auth templates use zinc.
@@ -75,7 +74,7 @@ Per ADR 0010 it stays on Supabase Storage, not R2. Templates keep referencing it
 
 # Rollout — Supabase auth templates (`supabase config push`)
 
-Pushed to the staging and prod projects on 2026-09-09 via
+Pushed to the staging and prod projects on  via
 `supabase config push --project-ref <ref>`:
 
 - **staging** — templates + subjects synced; `additional_redirect_urls` gained the
@@ -95,7 +94,7 @@ unaffected on both.
 
 Two extra changes made during rollout:
 - **OTP out of the subject line.** `magic_link` subject is now
-  `"Your Nego-lah verification code"` (no `{{ .Token }}`) — lock-screen / mail-log
+  `"Your gg-selling-ez verification code"` (no `{{ .Token }}`) — lock-screen / mail-log
   exposure + open-rate/deliverability hit. The code stays in the body + preheader.
   Same fix applied to the Resend OTP-fallback subject in `admin_session.py`.
 - **`[remotes.prod]`** block in `config.toml` — prod `site_url` +

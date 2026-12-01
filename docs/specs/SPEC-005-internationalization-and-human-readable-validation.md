@@ -3,13 +3,12 @@ id: SPEC-005
 title: Full-Stack Trilingual i18n, Server Metadata Sync, and End-to-End Zod Validation
 status: complete
 priority: high
-created: 2026-09-04
 tags: [frontend, backend, i18n, localization, validation, zod, ai-agent]
 assigned: agent
 ---
 
 # Context & Objectives
-Nego-lah is a Malaysian second-hand marketplace with AI-powered negotiation. Malaysia is trilingual in commerce (English, Bahasa Melayu, and Chinese). This specification defines:
+gg-selling-ez is a Malaysian second-hand marketplace with AI-powered negotiation. Malaysia is trilingual in commerce (English, Bahasa Melayu, and Chinese). This specification defines:
 1. **Server-Side Persisted Language Preference & Geolocation Fallback**:
    - Unauthenticated: Detect user browser locale / country and persist in `localStorage`.
    - On Login: Sync language with user metadata on the backend (`preferred_language`). If metadata is empty, automatically save current client language to the database.
@@ -45,7 +44,7 @@ Nego-lah is a Malaysian second-hand marketplace with AI-powered negotiation. Mal
 - [x] **Automated Tests**:
   - Unit tests verifying language detection, server metadata synchronization, multilingual AI prompt generation, and Zod error formatting in `en`, `ms`, `zh`.
 
-> **Verified 2026-10-07.** `useLanguage.ts` (detection, `localStorage`, `preferred_language` sync),
+> **Verified .** `useLanguage.ts` (detection, `localStorage`, `preferred_language` sync),
 > `LanguageSelect.vue` beside `UColorModeSelect` (only `default.vue` has a footer; `chat.vue` and
 > `dashboard.vue` have none), `utils/schemas.ts` + `plugins/zod-i18n.ts`, `PUT /user/{user_id}/language`,
 > `image_analyzer._build_prompt(language=…)`. Tests: `frontend/tests/useLanguage.test.ts`,

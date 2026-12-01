@@ -1,10 +1,9 @@
 # ADR-0006: Sentry Session Replay and Distributed Tracing Architecture
 
 - Status: Accepted
-- Date: 2026-09-06
 
 ## Context
-Nego-Lah features an interactive e-commerce negotiation interface where users interact with AI agents in real time, upload photos, and make payments. When an error occurs—whether on the client or within the FastAPI backend—engineering needs full context:
+gg-selling-ez features an interactive e-commerce negotiation interface where users interact with AI agents in real time, upload photos, and make payments. When an error occurs—whether on the client or within the FastAPI backend—engineering needs full context:
 1. What the user did on their screen (DOM clicks, navigation, typing, modals).
 2. What HTTP requests were dispatched to the backend, including request and response bodies.
 3. How frontend user actions map directly to backend database queries and LLM execution spans.

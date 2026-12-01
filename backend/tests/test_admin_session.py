@@ -229,7 +229,7 @@ def test_otp_email_fallback_routes_through_the_shared_funnel(monkeypatch):
     assert admin_session._send_otp_email("admin@example.com", "445566", "https://example.com/link") is True
     to, subject, html = raw.call_args[0]
     assert to == "admin@example.com"
-    assert subject == "Your Nego-lah verification code"
+    assert subject == "Your gg-selling-ez verification code"
     assert "445566" in html
 
 
@@ -238,7 +238,7 @@ def test_render_otp_email_html():
     html = admin_session._render_otp_email_html("44556677", "https://example.com/action")
     assert "44556677" in html
     assert "https://example.com/action" in html
-    assert "Nego" in html
+    assert "gg-selling-ez" in html
 
 
 def test_password_then_send_otp_sign_out_failure_is_swallowed(fake_auth_client):

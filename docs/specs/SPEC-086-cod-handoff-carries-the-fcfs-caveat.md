@@ -3,7 +3,6 @@ id: SPEC-086
 title: COD Handoff Carries the FCFS Caveat
 status: complete
 priority: medium
-created: 2026-09-15
 tags: [agent, policy, tools, llm]
 assigned: agent
 ---

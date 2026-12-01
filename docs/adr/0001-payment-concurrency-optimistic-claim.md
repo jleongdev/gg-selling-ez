@@ -1,12 +1,11 @@
 # ADR-0001: Optimistic claim-at-payment over pessimistic inventory locking
 
 - Status: Accepted
-- Date: 2026-06-30
 - Deciders: Terry (owner)
 
 ## Context
 
-Nego-Lah sells **personal, one-of-a-kind items (quantity = 1)**. Two payment
+gg-selling-ez sells **personal, one-of-a-kind items (quantity = 1)**. Two payment
 entry points exist, and both ultimately charge the buyer through Stripe:
 
 1. **AI chat negotiation** — the agent negotiates a price and calls

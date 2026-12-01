@@ -3,7 +3,6 @@ id: SPEC-019
 title: Real-Time Chat, Human-in-the-Loop, Mobile Console, and Notification Gold Standards
 status: complete
 priority: high
-created: 2026-09-05
 tags: [realtime, hitl, chat, mobile, stripe, notifications]
 assigned: agent
 ---
