@@ -639,7 +639,7 @@ async def test_transfer_to_human_success(fake_memory, monkeypatch):
         {"reason": "Customer requested human seller", "summary": "Need help with pickup schedule"}
     )
 
-    assert "transferred" in result.lower()
+    assert "escalated" in result.lower()
     assert fake_supabase.table.called
     assert fake_email_alert.called
     assert fake_email_alert.call_args.kwargs["user_id"] == "user_transfer_1"

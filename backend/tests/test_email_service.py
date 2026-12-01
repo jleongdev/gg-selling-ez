@@ -459,7 +459,7 @@ def test_smtp_from_header_follows_the_fallback_chain(monkeypatch):
     monkeypatch.setattr(email_service, "RESEND_FORWARD_FROM", None)
     with patch("smtplib.SMTP") as mock_smtp_cls:
         email_service.send_purchase_receipt("buyer@example.com", SMTP_ORDER)
-        assert _smtp_sink(mock_smtp_cls)["From"] == "gg-selling-ez <noreply@negolah.my>"
+        assert _smtp_sink(mock_smtp_cls)["From"] == "gg-selling-ez <noreply@gg-selling-ez.local>"
 
 
 def test_smtp_failure_is_swallowed_not_raised(monkeypatch):

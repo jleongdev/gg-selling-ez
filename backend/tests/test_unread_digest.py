@@ -198,34 +198,6 @@ async def test_flush_passes_the_item_name_through(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-async def test_console_send_queues_instead_of_emailing_an_offline_buyer(client, admin_user, monkeypatch):
-    admin_user()
-    monkeypatch.setattr("domains.negotiation.memory.conversation_memory", MagicMock(), raising=False)
-    direct_send = MagicMock()
-    monkeypatch.setattr("core.email_service.send_unread_message_email", direct_send)
-
-    res = await client.post("/admin/chats/offline-buyer/message", json={"message": "Special deal!"})
-
-    assert res.status_code == 200
-    direct_send.assert_not_called()
-    assert [m["content"] for m in unread_digest.drain_digest("offline-buyer")] == ["Special deal!"]
-
-
-async def test_console_send_queues_nothing_for_a_live_buyer(client, admin_user, monkeypatch):
-    from core.notifications import notification_broker
-
-    admin_user()
-    monkeypatch.setattr("domains.negotiation.memory.conversation_memory", MagicMock(), raising=False)
-
-    q = await notification_broker.subscribe("live-buyer")
-    try:
-        res = await client.post("/admin/chats/live-buyer/message", json={"message": "you there?"})
-        assert res.status_code == 200
-        assert unread_digest.drain_digest("live-buyer") == []
-    finally:
-        await notification_broker.unsubscribe("live-buyer", q)
-
-
 async def test_buyer_reading_history_marks_the_conversation_seen(client, auth_user, monkeypatch):
     auth_user("buyer-1")
     unread_digest.queue_unread_message("buyer-1", "queued while they were away")

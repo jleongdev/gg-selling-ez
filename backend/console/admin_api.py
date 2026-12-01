@@ -28,7 +28,6 @@ from fastapi import APIRouter, Depends
 
 from console.admin_ai import router as ai_router
 from console.admin_dashboard import router as dashboard_router
-from console.admin_listings import router as listings_router
 from core.csrf import verify_csrf_token
 from core.env import ADMIN_PREFIX
 from domains.billing import admin_orders_router as orders_router
@@ -47,7 +46,7 @@ protected = APIRouter(dependencies=[Depends(verify_admin), Depends(verify_csrf_t
 
 router.include_router(auth_router)
 
-for _domain_router in (users_router, chats_router, orders_router, listings_router, dashboard_router, items_router, ai_router):
+for _domain_router in (users_router, chats_router, orders_router, dashboard_router, items_router, ai_router):
     protected.include_router(_domain_router)
 
 # Mount the verify_admin-gated routes under the same prefix as the auth routes.

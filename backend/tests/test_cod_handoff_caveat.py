@@ -83,7 +83,7 @@ async def test_an_ordinary_handoff_does_not_carry_it(transfer):
     result = await transfer("Customer requested human seller", summary="Wants to talk to a person.")
 
     assert "first come" not in result.lower()
-    assert "transferred" in result.lower()
+    assert "escalated" in result.lower()
 
 
 # ---------------------------------------------------------------------------
@@ -104,7 +104,7 @@ async def test_the_handoff_itself_still_happens(transfer, monkeypatch):
     assert upserted["ai_enabled"] is False
     assert upserted["admin_intervening"] is True
     assert fake_alert.called
-    assert "transferred" in result.lower()
+    assert "escalated" in result.lower()
 
 
 @pytest.mark.asyncio
@@ -114,16 +114,16 @@ async def test_the_caveat_names_no_price_or_floor(transfer):
     assert "min_price" not in result
     assert "minimum" not in result
     assert "discount" not in result
-    assert "rm" not in result.replace("terry", "")
+    assert "rm" not in result
 
 
 @pytest.mark.asyncio
 async def test_the_caveat_still_demands_the_handoff_half(transfer):
     """Appended on its own, the caveat became the only thing a terse model
-    relayed — the buyer was told the FCFS rule and never told Terry was coming.
+    relayed — the buyer was told the FCFS rule and never told the seller was coming.
     Both halves are enumerated so neither can be the one that survives alone."""
     result = (await transfer("Cash-on-delivery arrangement requested")).lower()
 
-    assert "terry" in result
+    assert "seller" in result
     assert "first come" in result
     assert "both" in result, "the instruction has to ask for both, not just list them"

@@ -144,10 +144,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="Second-Hand Store API",
-    description="Fully autonomous second-hand store with AI negotiation",
+    title="gg-selling-ez API",
+    description="Zero-human-interaction second-hand consignment marketplace with AI negotiation",
     version="1.0.0",
-    root_path="/api" if os.environ.get("VERCEL") else "",
     docs_url=None if IS_PROD else "/docs",
     redoc_url=None if IS_PROD else "/redoc",
     openapi_url=None if IS_PROD else "/openapi.json",
@@ -156,12 +155,14 @@ app = FastAPI(
 
 
 # CORS middleware — environment-aware origins.
-# Production: only the real domain. Dev: localhost variants + prod (for testing).
-# CORS_ORIGINS env var overrides everything (e.g. staging).
+# Uses FRONTEND_URL / ADMIN_URL / CORS_ORIGINS, plus *.vercel.app origins.
 _PROD_ORIGINS = [
-    "https://negolah.my",
-    "https://www.negolah.my",
-    "https://api.negolah.my",
+    origin.rstrip("/")
+    for origin in (
+        os.environ.get("FRONTEND_URL"),
+        os.environ.get("ADMIN_URL"),
+    )
+    if origin and origin.startswith("https://")
 ]
 
 _DEV_ORIGINS = [
@@ -175,9 +176,7 @@ _DEV_ORIGINS = [
     "http://127.0.0.1:8000",
 ]
 
-# In production, only permit exact canonical domain origins via allow_origins.
-# Preview subdomains (*.gg-selling-ez.pages.dev) are strictly confined to non-production.
-_ORIGIN_REGEX = None if IS_PROD else r"^https://([a-zA-Z0-9_-]+\.)*gg-selling-ez\.pages\.dev$"
+_ORIGIN_REGEX = r"^https://[a-zA-Z0-9-]+\.vercel\.app$"
 
 cors_origins_str = os.environ.get("CORS_ORIGINS")
 if cors_origins_str:

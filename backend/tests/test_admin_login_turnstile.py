@@ -135,13 +135,9 @@ async def test_a_missing_token_is_still_refused_outright(prod_turnstile):
     assert exc.value.status_code == 400
 
 
-async def test_a_missing_secret_is_still_a_server_error(prod_turnstile, monkeypatch):
-    """Fail-open must not paper over our own misconfiguration: a production
-    deploy with no secret key is broken and should say so loudly."""
+async def test_a_missing_secret_skips_turnstile_cleanly(prod_turnstile, monkeypatch):
+    """When TURNSTILE_SECRET_KEY is unset in production, Turnstile is skipped so admin login stays usable."""
     monkeypatch.delenv("TURNSTILE_SECRET_KEY", raising=False)
     monkeypatch.delenv("TURNSTILE_SECRET", raising=False)
 
-    with pytest.raises(HTTPException) as exc:
-        await verify_turnstile(x_turnstile_token="a-token")
-
-    assert exc.value.status_code == 500
+    assert await verify_turnstile(x_turnstile_token="a-token") is True

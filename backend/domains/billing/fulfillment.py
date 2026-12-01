@@ -268,9 +268,30 @@ def _finalize_won_sale(item_id, user_id, payment_intent, amount, item_name, buye
             sentry_sdk.capture_message(
                 msg, level="error", tags={"alert": "receipt_no_address", "order_id": str(order_id or "")}
             )
-        seller_target = ADMIN_NOTIFY_EMAIL
-        if seller_target:
-            send_seller_sale_alert(seller_target, order_info)
+        alert_targets: list[str] = []
+        if isinstance(seller_telegram_id, (int, str)) and str(seller_telegram_id).strip():
+            try:
+                from domains.identity import SellerService
+
+                seller_row = SellerService.get_telegram_seller(seller_telegram_id, supabase_client=admin_supabase)
+                seller_email = (seller_row or {}).get("email") if isinstance(seller_row, dict) else None
+                if (
+                    isinstance(seller_email, str)
+                    and "@" in seller_email
+                    and not seller_email.startswith("TODO_SET_")
+                ):
+                    alert_targets.append(seller_email)
+            except Exception as seller_err:
+                logger.debug(f"Could not resolve Telegram seller email for {seller_telegram_id}: {seller_err}")
+        if (
+            isinstance(ADMIN_NOTIFY_EMAIL, str)
+            and "@" in ADMIN_NOTIFY_EMAIL
+            and not ADMIN_NOTIFY_EMAIL.startswith("TODO_SET_")
+            and ADMIN_NOTIFY_EMAIL not in alert_targets
+        ):
+            alert_targets.append(ADMIN_NOTIFY_EMAIL)
+        for target_email in alert_targets:
+            send_seller_sale_alert(target_email, order_info)
     except Exception as mail_err:
         logger.warning(f"Could not send order notifications via email: {mail_err}")
 

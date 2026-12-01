@@ -34,16 +34,26 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # Restrict hardware sensors & browser features
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
 
-        # Restrictive Content Security Policy for API payloads
-        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; sandbox"
+        is_prod = os.getenv("ENV", "development").lower() in ("production", "prod") or os.getenv(
+            "ENVIRONMENT", "development"
+        ).lower() in ("production", "prod")
+
+        # Restrictive Content Security Policy for API payloads; allow Swagger/ReDoc UI assets in dev.
+        if not is_prod and request.url.path in ("/docs", "/redoc", "/docs/oauth2-redirect"):
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; "
+                "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                "img-src 'self' data: https://fastapi.tiangolo.com; "
+                "frame-ancestors 'none'"
+            )
+        else:
+            response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; sandbox"
 
         # Prevent Adobe Flash / PDF cross-domain policy leakage
         response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
 
         # Strict-Transport-Security (HSTS) in production
-        is_prod = os.getenv("ENV", "development").lower() in ("production", "prod") or os.getenv(
-            "ENVIRONMENT", "development"
-        ).lower() in ("production", "prod")
         if is_prod:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
 

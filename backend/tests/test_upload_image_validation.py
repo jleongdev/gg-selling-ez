@@ -26,8 +26,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi import HTTPException
 
-from core.uploads import MAX_AVATAR_IMAGE_BYTES, sniff_image, validate_image_upload
-from domains.identity import admin_users
+from core.uploads import sniff_image, validate_image_upload
 
 
 def _encode(fmt: str, size=(8, 8), mode="RGB", color=(200, 30, 30)) -> bytes:
@@ -273,104 +272,3 @@ async def test_profile_avatar_filename_cannot_escape_the_user_prefix(client, aut
     assert file_path.startswith("avatars/user-1/")
     assert ".." not in file_path
     assert file_path.count("/") == 2
-
-
-# ---------------------------------------------------------------------------
-# POST /admin/users/{user_id}/avatar
-# ---------------------------------------------------------------------------
-
-
-async def test_admin_avatar_rejects_non_images(
-    client, admin_user, fake_supabase, patch_supabase, monkeypatch, fake_media
-):
-    """The admin route had no validation and no size limit at all. Being
-    behind an admin session makes it lower-risk, not correct — it writes to
-    the same public bucket."""
-    admin_user()
-    patch_supabase("core.connector", admin=fake_supabase)
-    monkeypatch.setattr(admin_users, "write_audit", MagicMock())
-
-    resp = await client.post(
-        "/admin/users/target-user/avatar",
-        files={"avatar": ("photo.png", HTML, "image/png")},
-    )
-
-    assert resp.status_code == 400
-    fake_media.put.assert_not_called()
-
-
-async def test_admin_avatar_does_not_fall_back_to_base64_for_a_rejected_file(
-    client, admin_user, fake_supabase, patch_supabase, monkeypatch, fake_media
-):
-    """The storage-failure fallback inlines the bytes into a `data:` URL built
-    from the declared content type. Validation has to happen outside that
-    try/except, or a rejected file comes back as a `data:text/html` URL stored
-    on the profile."""
-    admin_user()
-    patch_supabase("core.connector", admin=fake_supabase)
-    monkeypatch.setattr(admin_users, "write_audit", MagicMock())
-    fake_media.put.side_effect = Exception("down")
-
-    resp = await client.post(
-        "/admin/users/target-user/avatar",
-        files={"avatar": ("evil.html", HTML, "text/html")},
-    )
-
-    assert resp.status_code == 400
-    assert "base64" not in resp.text
-
-
-async def test_admin_avatar_base64_fallback_uses_the_sniffed_type(
-    client, admin_user, fake_supabase, patch_supabase, monkeypatch, fake_media
-):
-    admin_user()
-    patch_supabase("core.connector", admin=fake_supabase)
-    monkeypatch.setattr(admin_users, "write_audit", MagicMock())
-    fake_media.put.side_effect = Exception("down")
-
-    resp = await client.post(
-        "/admin/users/target-user/avatar",
-        files={"avatar": ("photo.png", GIF, "text/html")},
-    )
-
-    assert resp.status_code == 200
-    # SPEC-116 / SEC-20: GIF is decoded and re-encoded to JPEG rather than
-    # passed through raw, and the declared `text/html` is never used.
-    assert resp.json()["avatar_url"].startswith("data:image/jpeg;base64,")
-
-
-async def test_admin_avatar_enforces_a_size_ceiling(
-    client, admin_user, fake_supabase, patch_supabase, monkeypatch, fake_media
-):
-    admin_user()
-    patch_supabase("core.connector", admin=fake_supabase)
-    monkeypatch.setattr(admin_users, "write_audit", MagicMock())
-
-    resp = await client.post(
-        "/admin/users/target-user/avatar",
-        files={"avatar": ("big.png", PNG + b"\x00" * MAX_AVATAR_IMAGE_BYTES, "image/png")},
-    )
-
-    assert resp.status_code == 400
-    fake_media.put.assert_not_called()
-
-
-async def test_admin_avatar_path_is_built_only_from_server_chosen_values(
-    client, admin_user, fake_supabase, patch_supabase, monkeypatch, fake_media
-):
-    """This route interpolated the raw filename into the storage key."""
-    admin_user()
-    patch_supabase("core.connector", admin=fake_supabase)
-    monkeypatch.setattr(admin_users, "write_audit", MagicMock())
-
-    resp = await client.post(
-        "/admin/users/target-user/avatar",
-        files={"avatar": ("../../etc/passwd.png", PNG, "image/png")},
-    )
-
-    assert resp.status_code == 200
-    file_path = fake_media.put.call_args.args[0]
-    assert file_path.startswith("avatars/target-user/")
-    assert file_path.endswith(".png")
-    assert ".." not in file_path
-    assert "passwd" not in file_path

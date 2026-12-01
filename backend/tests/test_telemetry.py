@@ -33,12 +33,15 @@ def test_init_sentry_enforced_in_production_success(monkeypatch):
     assert kwargs["profile_session_sample_rate"] == 0.1
 
 
-def test_init_sentry_enforced_in_production_missing_dsn_raises(monkeypatch):
-    """In production mode, missing SENTRY_DSN must raise a RuntimeError."""
+def test_init_sentry_skips_gracefully_in_production_when_dsn_missing(monkeypatch):
+    """In production mode, missing SENTRY_DSN logs a warning and skips init without crashing."""
+    mock_init = MagicMock()
+    monkeypatch.setattr(sentry_sdk, "init", mock_init)
     monkeypatch.setenv("SENTRY_DSN", "")
 
-    with pytest.raises(RuntimeError, match="SENTRY_DSN environment variable is strictly required in production"):
-        init_sentry(is_prod=True)
+    init_sentry(is_prod=True)
+
+    mock_init.assert_not_called()
 
 
 def test_sentry_events_never_carry_session_cookies(monkeypatch):

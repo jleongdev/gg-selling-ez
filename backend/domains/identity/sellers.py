@@ -84,3 +84,22 @@ class SellerService:
             .execute()
         )
         return res.data[0] if res and res.data else None
+
+    @staticmethod
+    def list_telegram_sellers(supabase_client: Any = None) -> list[dict]:
+        """List all Telegram consignment sellers, newest first."""
+        client = supabase_client or admin_supabase
+        res = client.table("telegram_sellers").select("*").order("created_at", desc=True).execute()
+        return res.data or []
+
+    @staticmethod
+    def count_sellers(supabase_client: Any = None) -> int:
+        """Total registered Telegram sellers."""
+        client = supabase_client or admin_supabase
+        try:
+            res = client.table("telegram_sellers").select("telegram_id", count="exact").execute()
+            if getattr(res, "count", None) is not None:
+                return int(res.count)
+            return len(res.data or [])
+        except Exception:
+            return 0

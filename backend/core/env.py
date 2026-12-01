@@ -98,24 +98,13 @@ FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
 # Public origin of this API, used to build the OAuth callback and the links in
 # Supabase auth emails. Mirrors FRONTEND_URL's derivation rather than hardcoding
 # a host, so a fork or a staging domain needs one variable, not two.
-API_BASE_URL = os.getenv("API_BASE_URL") or (
-    "https://api.negolah.my" if "negolah.my" in FRONTEND_URL else "http://localhost:8000"
-)
+API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000").rstrip("/")
 
-# Admin API namespace. Fixed, not secret — the admin endpoints are protected by
-# 2FA + the verify_admin session gate + rate limiting, not by hiding the path.
 ADMIN_PREFIX = "/admin"
 
 _is_https = FRONTEND_URL.startswith("https://")
-
-# Shared across the site, so the SPA on negolah.my can read the CSRF cookie the
-# API sets. Session cookies do NOT use it: only api.negolah.my reads them, and a
-# Domain attribute would send them to every other subdomain too (audit SEC-13).
-_default_cookie_domain = ".negolah.my" if "negolah.my" in FRONTEND_URL else None
-# Where the session cookies lived before SPEC-110 made them host-only. Setting
-# or clearing one also expires that copy, so a pre-deploy cookie cannot outlive
-# sign-out. Removable once those cookies' 30-day max-age has run out (2026-12-01).
-LEGACY_SESSION_COOKIE_DOMAIN = _default_cookie_domain
+_default_cookie_domain = None
+LEGACY_SESSION_COOKIE_DOMAIN = None
 
 # Admin session / 2FA configuration.
 ADMIN_COOKIE_NAME = os.getenv("ADMIN_COOKIE_NAME", "admin_sid")
@@ -162,7 +151,7 @@ STORAGE_BUCKET = os.getenv("STORAGE_BUCKET", "images")
 
 # User media (SPEC-108, ADR-0033): an R2 bucket served from our own domain.
 # The credentials are an R2 API token scoped to that one bucket.
-MEDIA_CDN_URL = os.getenv("MEDIA_CDN_URL", "https://media.negolah.my").rstrip("/")
+MEDIA_CDN_URL = os.getenv("MEDIA_CDN_URL", "").rstrip("/")
 R2_ACCOUNT_ID = os.getenv("R2_ACCOUNT_ID", "")
 R2_ACCESS_KEY_ID = os.getenv("R2_ACCESS_KEY_ID", "")
 R2_SECRET_ACCESS_KEY = os.getenv("R2_SECRET_ACCESS_KEY", "")
