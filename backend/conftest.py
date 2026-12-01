@@ -72,15 +72,10 @@ _TEST_ENV = {
     "ADMIN_SUPABASE_KEY": "test-admin-service-role-key",
     "USER_SUPABASE_KEY": "test-user-anon-key",
     "DATABASE_URL": "postgresql://test:test@localhost:5432/test",
-    "GEMINI_API_KEY": "test-gemini-api-key",
-    # SPEC-020 hybrid router. Pinned to "gemini" so the suite is hermetic: with
-    # "auto" (the production default) the health probe would fire a real HTTP
-    # request at LOCAL_LLM_BASE_URL, and on a machine where the local-llm MLX
-    # server IS running (this is that machine) tests would silently start
-    # routing at, and generating from, the real 35B model. Tests that exercise
-    # local routing opt back in explicitly via monkeypatch.setenv + a patched probe.
-    "LLM_PROVIDER": "gemini",
-    "LOCAL_LLM_BASE_URL": "http://127.0.0.1:8001/v1",
+    "ILMU_API_KEY": "test-ilmu-api-key",
+    "ILMU_BASE_URL": "https://api.ilmu.ai/v1",
+    "ILMU_MODEL": "ilmu-v3.1",
+    "ILMU_VISION_MODEL": "ilmu-vision-v1.3",
     "STRIPE_API_KEY": "sk_test_dummy",
     "STRIPE_WEBHOOK_SECRET": "whsec_dummy",
     "RESEND_API_KEY": "re_test_dummy",
@@ -97,7 +92,7 @@ _TEST_ENV = {
     "SMTP_FROM": "",
     "FRONTEND_URL": "http://localhost:3000",
     "ADMIN_COOKIE_NAME": "admin_sid",
-    # Secure=false so httpx's cookiejar will actually round-trip the admin
+    # Secure=false so httpx2's cookiejar will actually round-trip the admin
     # session cookie over the test client's http://test base_url.
     "ADMIN_COOKIE_SECURE": "false",
     "ADMIN_COOKIE_SAMESITE": "strict",
@@ -149,7 +144,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from unittest.mock import MagicMock  # noqa: E402
 
 import pytest  # noqa: E402
-from httpx import ASGITransport, AsyncClient  # noqa: E402
+from httpx2 import ASGITransport, AsyncClient  # noqa: E402
 
 
 # --- 2. FastAPI app + HTTP client -------------------------------------------

@@ -3,7 +3,6 @@ id: SPEC-004
 title: Database Connection Pool, Infisical Multi-Folder Secrets, API Domain & Google Tag Manager
 status: complete
 priority: high
-created: 2026-09-04
 tags: [database, connection-pool, infisical, api-domain, analytics]
 assigned: agent
 ---

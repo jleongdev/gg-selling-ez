@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from email.message import EmailMessage
 from pathlib import Path
 
-import httpx
+import httpx2
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from core.env import (
@@ -81,7 +81,7 @@ def send_email_raw(to_email: str, subject: str, html_content: str) -> bool:
 def _send_email_via_smtp(to_email: str, subject: str, html_content: str) -> bool:
     """Deliver an email to the local dev SMTP sink (Mailpit)."""
     message = EmailMessage()
-    message["From"] = SMTP_FROM or RESEND_FORWARD_FROM or "Nego-Lah <noreply@negolah.my>"
+    message["From"] = SMTP_FROM or RESEND_FORWARD_FROM or "gg-selling-ez <noreply@negolah.my>"
     message["To"] = to_email
     message["Subject"] = subject
     message.set_content(html_content, subtype="html")
@@ -124,7 +124,7 @@ def _send_email_via_resend(to_email: str, subject: str, html_content: str) -> bo
         "html": html_content,
     }
     try:
-        with httpx.Client(timeout=10.0) as http_client:
+        with httpx2.Client(timeout=10.0) as http_client:
             resp = http_client.post("https://api.resend.com/emails", headers=headers, json=payload)
             if resp.status_code < 300:
                 logger.info(f"Email '{subject}' delivered to {to_email} via Resend")
@@ -193,7 +193,7 @@ def send_seller_sale_alert(seller_email: str, order: dict) -> bool:
     item_name = order.get("item_name") or "Item"
     amount = float(order.get("amount") or 0.0)
     order_id = order.get("id") or order.get("order_id") or "N/A"
-    buyer_email = order.get("buyer_email") or order.get("buyer_id") or "Nego-Lah Buyer"
+    buyer_email = order.get("buyer_email") or order.get("buyer_id") or "gg-selling-ez Buyer"
     date_str = datetime.now(UTC).strftime("%B %d, %Y")
 
     subject = f"You sold {item_name} for RM{amount:.2f}"

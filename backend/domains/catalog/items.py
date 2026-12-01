@@ -42,6 +42,7 @@ PUBLIC_ITEM_COLUMNS: tuple[str, ...] = (
     "status",
     "created_at",
     "translations",
+    "seller_telegram_id",
 )
 
 CONFIDENTIAL_ITEM_COLUMNS: frozenset[str] = frozenset(

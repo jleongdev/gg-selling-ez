@@ -15,7 +15,7 @@ These tests assert the property per exit path rather than per branch, because
 the branch that leaks is always the one nobody remembered to instrument.
 
 The abandonment test drives the endpoint's generator directly instead of going
-through the ASGI client: closing an `httpx` response is not the same event as
+through the ASGI client: closing an `httpx2` response is not the same event as
 the server-side generator being closed, and it is precisely the server-side
 close that has to do the accounting.
 """

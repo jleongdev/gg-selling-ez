@@ -493,7 +493,7 @@ async def test_sec24_turnstile_fails_closed_when_hostname_missing_and_allowlist_
     mock_response = MagicMock(status_code=200)
     mock_response.json.return_value = {"success": True}  # no hostname field
 
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+    with patch("httpx2.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_post.return_value = mock_response
         with pytest.raises(HTTPException) as exc:
             await verify_turnstile(x_turnstile_token="valid-token")
@@ -565,7 +565,7 @@ async def test_sec23_resend_webhook_rejects_oversized_raw_email_download(client,
     cm = MagicMock()
     cm.__aenter__ = AsyncMock(return_value=fake_client)
     cm.__aexit__ = AsyncMock(return_value=False)
-    monkeypatch.setattr(webhooks_module.httpx, "AsyncClient", MagicMock(return_value=cm))
+    monkeypatch.setattr(webhooks_module.httpx2, "AsyncClient", MagicMock(return_value=cm))
 
     body = json.dumps(
         {

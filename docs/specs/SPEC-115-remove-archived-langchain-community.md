@@ -3,7 +3,6 @@ id: SPEC-115
 title: Remove Archived langchain-community & Refresh LangChain Stack
 status: complete
 priority: medium
-created: 2026-11-20
 tags: [dependencies, security, backend, langchain]
 assigned: agent
 ---

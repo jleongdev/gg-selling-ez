@@ -3,7 +3,6 @@ id: SPEC-066
 title: Read Watermarks Beat A Server That Isn't On UTC
 status: complete
 priority: high
-created: 2026-09-10
 tags: [chat, notifications, backend, bugfix]
 assigned: agent
 ---

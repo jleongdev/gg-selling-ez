@@ -3,7 +3,6 @@ id: SPEC-092
 title: Backend Modular Monolith Realization — Code Relocation & Domain Boundaries
 status: complete
 priority: high
-created: 2026-09-17
 tags: [backend, architecture, modular-monolith, domain-services, boundaries]
 assigned: agent
 ---

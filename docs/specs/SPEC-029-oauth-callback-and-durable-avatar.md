@@ -3,7 +3,6 @@ id: SPEC-029
 title: OAuth callback UX and durable custom avatar
 status: complete
 priority: high
-created: 2026-09-06
 tags: [identity, auth, frontend, backend]
 assigned: agent
 ---
@@ -118,7 +117,7 @@ The purchase-confirmation email asked for alongside these fixes already exists â
 `_finalize_won_sale` on the one-time fulfilment transition, which both the Stripe
 webhook and the frontend confirm route funnel through. No work was needed.
 
-# Correction (2026-09-06)
+# Correction
 
 The first implementation detected a social sign-in from `app_metadata.provider`.
 That was wrong: `provider` is the account's ORIGINAL provider and never changes,

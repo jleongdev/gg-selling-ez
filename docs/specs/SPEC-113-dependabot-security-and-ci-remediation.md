@@ -3,7 +3,6 @@ id: SPEC-113
 title: Dependabot Security Advisory & CI Remediation
 status: complete
 priority: high
-created: 2026-11-16
 tags: [security, ci, dependencies]
 assigned: agent
 ---

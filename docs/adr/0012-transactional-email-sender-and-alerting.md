@@ -1,16 +1,15 @@
 # ADR-0012: Transactional Email — Sender Mailbox and Failure Alerting
 
 - Status: Accepted
-- Date: 2026-09-09
 - Deciders: Terry (owner), AI Agent
 - Relates to: SPEC-048 (TODO #38); builds on SPEC-007 (admin OTP delivery), SPEC-021 (modular email templates), SPEC-039 (email design)
 
 ## Context
 
 A report that buyers weren't receiving purchase receipts. Investigation
-(`scripts/diagnose_resend.py` + Sentry, prod, 2026-09-09) found the pipeline
+(`scripts/diagnose_resend.py` + Sentry, prod, ) found the pipeline
 **working** — `negolah.my` verified in Resend, a real buyer receipt delivered
-end-to-end on 2026-09-08, no errors in the path — but with two latent
+end-to-end on , no errors in the path — but with two latent
 weaknesses and one misconfiguration:
 
 1. The receipt went only to `session.customer_details.email` (what the buyer
@@ -38,8 +37,8 @@ weaknesses and one misconfiguration:
    order over — but the miss is now an alert.
 
 3. **Dedicated sender mailbox.** `RESEND_FORWARD_FROM` is
-   `Nego-Lah <receipts@negolah.my>` — set in Infisical `/Backend` (dev + prod)
-   on 2026-09-09. The verified `negolah.my` domain already authorises it; no DNS
+   `gg-selling-ez <receipts@negolah.my>` — set in Infisical `/Backend` (dev + prod)
+   on . The verified `negolah.my` domain already authorises it; no DNS
    change. The old value (`relay@negolah.my`, the inbound support-relay mailbox)
    is out of the `From:` line so bounce handling, reply routing and domain
    reputation aren't entangled. Caveat: this one var is also the `From:` for the
@@ -56,7 +55,7 @@ weaknesses and one misconfiguration:
 - **Negative:** `_finalize_won_sale` does one more Supabase-auth call on the
   fallback path (webhook context, not user-blocking). Acceptable.
 - **Neutral:** No template change — SPEC-039's receipt design is untouched.
-- **Operator step (done 2026-09-09):** the `RESEND_FORWARD_FROM` value change is
+- **Operator step (done ):** the `RESEND_FORWARD_FROM` value change is
   not in code (secrets live in Infisical) — applied to dev + prod `/Backend` via
   `infisical secrets set`.
 - **Follow-on:** if `receipt_undelivered` ever fires, extend to the Redis-backed

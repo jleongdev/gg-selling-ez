@@ -3,7 +3,6 @@ id: SPEC-081
 title: Provider-Specific Agent System Prompts
 status: complete
 priority: high
-created: 2026-09-15
 tags: [agent, llm, prompting, negotiation]
 assigned: agent
 ---

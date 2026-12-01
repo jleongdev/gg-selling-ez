@@ -56,7 +56,7 @@ def test_every_spec_declares_an_id():
 # SPEC-102 — the status is how the index and a reader tell live work from history.
 # Five spellings ("complete", "completed", "Draft", …) meant neither could.
 STATUSES = {"draft", "in-progress", "complete", "abandoned", "superseded"}
-REQUIRED_KEYS = ("id", "title", "status", "created", "tags")
+REQUIRED_KEYS = ("id", "title", "status", "tags")
 
 
 def _frontmatter(path: pathlib.Path) -> dict[str, str]:

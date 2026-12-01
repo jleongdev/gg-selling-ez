@@ -2328,6 +2328,64 @@
         }
       }
     },
+    "/admin/orders/{order_id}/payout": {
+      "patch": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Update Order Payout",
+        "description": "Mark a consignment order payout to its Telegram seller as paid or pending.",
+        "operationId": "update_order_payout_admin_orders__order_id__payout_patch",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PayoutStatusUpdate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/orders/{order_id}/shipment": {
       "put": {
         "tags": [
@@ -3522,6 +3580,17 @@
           "new_password"
         ],
         "title": "PasswordUpdateSchema"
+      },
+      "PayoutStatusUpdate": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "paid"
+          }
+        },
+        "type": "object",
+        "title": "PayoutStatusUpdate"
       },
       "ShipmentUpdate": {
         "properties": {

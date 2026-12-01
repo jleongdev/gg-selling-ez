@@ -3,7 +3,6 @@ id: SPEC-045
 title: Cloudflare R2 Media CDN for the Demo Video
 status: complete
 priority: high
-created: 2026-09-08
 tags: [frontend, infra, cdn, storage, performance]
 assigned: agent
 ---
@@ -31,7 +30,7 @@ Objectives:
 
 # Acceptance Criteria
 
-> **Closed 2026-10-07.** The R2 delivery path is live: `https://media.negolah.my/videos/intro.mp4`
+> **Closed .** The R2 delivery path is live: `https://media.negolah.my/videos/intro.mp4`
 > returns `video/mp4`, `cache-control: public, max-age=31536000, immutable`, and `206` on a range
 > request; `frontend/public/videos/` is git-ignored; the CSP and service-worker bypass hold. The
 > `ProductVideoShowcase` criteria and their scenarios were superseded when SPEC-100 replaced the
@@ -46,17 +45,17 @@ Objectives:
       is unavailable, or an explicit `src` prop is passed).
 - *(Superseded by SPEC-100.)* Re-encoded asset: H.264 High, ≤ 720p, 30 fps, **no audio track**, `moov`
       atom relocated ahead of `mdat` (FastStart), target < 3 MB.
-- [x] R2 bucket `nego-lah-media`; objects uploaded with
+- [x] R2 bucket `gg-selling-ez-media`; objects uploaded with
       `content-type: video/mp4` and `cache-control: public, max-age=31536000, immutable`.
 - [x] `media.negolah.my` bound to the bucket as a public custom domain on the
       `negolah.my` Cloudflare zone.
 - [x] `backend/scripts/sync_cdn_assets.py` no longer references the video (branding
       logo + mark stay on Supabase — they are embedded in transactional email).
 - [x] `frontend/scripts/sync-media-r2.mjs` uploads every file in the media release
-      dir (`~/Desktop/nego-lah-media/dist/`, `masters/` ignored) to
-      `r2://nego-lah-media/videos/`, run via `mise run media:sync`.
+      dir (`~/Desktop/gg-selling-ez-media/dist/`, `masters/` ignored) to
+      `r2://gg-selling-ez-media/videos/`, run via `mise run media:sync`.
 - [x] `frontend/public/videos/` is deleted and git-ignored; the master copy lives
-      outside the repo (`~/Desktop/nego-lah-media/masters/`).
+      outside the repo (`~/Desktop/gg-selling-ez-media/masters/`).
 - [x] The service-worker media bypass (SPEC-030) still holds: no Workbox route
       matches `media.negolah.my/...*.mp4`.
 - [x] CSP already permits it (`media-src 'self' https: blob:`); no change required.
@@ -65,7 +64,7 @@ Objectives:
 
 ### URL resolution (`media.negolah.my`)
 - Public: `https://media.negolah.my/videos/negotiation-demo.mp4`
-- R2 object key: `videos/negotiation-demo.mp4` in bucket `nego-lah-media`
+- R2 object key: `videos/negotiation-demo.mp4` in bucket `gg-selling-ez-media`
 - `runtimeConfig.public.mediaCdnUrl` ← `NUXT_PUBLIC_MEDIA_CDN_URL` || `https://media.negolah.my`
 
 ### Lazy load
@@ -83,10 +82,10 @@ ffmpeg -i negotiation-demo-original.mp4 -an -vf "scale=-2:720,fps=30" \
 ```
 
 ### Upload (`frontend/scripts/sync-media-r2.mjs`)
-Shells `wrangler r2 object put nego-lah-media/videos/<name> --file=<path>
+Shells `wrangler r2 object put gg-selling-ez-media/videos/<name> --file=<path>
 --content-type=<mime> --cache-control="public, max-age=31536000, immutable"
 --remote --force` for each file directly in `$MEDIA_SOURCE_DIR` (default
-`~/Desktop/nego-lah-media/dist`). Auth is the operator's `wrangler login`
+`~/Desktop/gg-selling-ez-media/dist`). Auth is the operator's `wrangler login`
 session — this is a rare manual op, so **no API token or Infisical secret** is
 involved. Account id / bucket are non-secret constants in the script. If a CI
 job ever needs it: add "Workers R2 Storage: Edit" scope to the existing
@@ -94,7 +93,7 @@ job ever needs it: add "Workers R2 Storage: Edit" scope to the existing
 deploy) — not Infisical `/Frontend`.
 
 ### Provisioning status
-- ✅ R2 enabled; bucket `nego-lah-media` (account `1468deed5e6c65d715d2d969fb9f1f0e`).
+- ✅ R2 enabled; bucket `gg-selling-ez-media` (account `1468deed5e6c65d715d2d969fb9f1f0e`).
 - ✅ Custom domain `media.negolah.my` connected (zone `cb013b3103d86a2ec8fc4d7e3643e246`,
   min-TLS 1.2); serving `HTTP/2 200`, `206` range, `cache-control: ...immutable`.
 - ✅ `negotiation-demo.mp4` (1.86 MB) uploaded to `videos/`.

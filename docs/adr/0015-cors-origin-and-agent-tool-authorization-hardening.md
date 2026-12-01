@@ -1,7 +1,6 @@
 # ADR-0015: CORS Origin and Agent Tool Authorization Hardening
 
 - Status: Accepted
-- Date: 2026-09-09
 
 ## Context
 Following an audit of potential customer data exposure vectors inspired by recent Malaysian e-commerce/delivery data breaches, two critical authorization and origin boundaries were identified for hardening:
@@ -17,7 +16,7 @@ Following an audit of potential customer data exposure vectors inspired by recen
 
 1. **Eliminate Regex in Production & Restrict Previews to Project in Dev**:
    In `backend/main.py`, `_ORIGIN_REGEX` is set to `None` in production (`IS_PROD = True`). Production API requests strictly accept only the explicit canonical domains in `_PROD_ORIGINS` (`https://negolah.my`, `https://www.negolah.my`).
-   In non-production environments (development/staging), `_ORIGIN_REGEX` is set to `r"^https://([a-zA-Z0-9_-]+\.)*nego-lah\.pages\.dev$"` to support preview branches. Arbitrary `*.pages.dev` domains are strictly rejected across all environments.
+   In non-production environments (development/staging), `_ORIGIN_REGEX` is set to `r"^https://([a-zA-Z0-9_-]+\.)*gg-selling-ez\.pages\.dev$"` to support preview branches. Arbitrary `*.pages.dev` domains are strictly rejected across all environments.
 
 2. **Enforce Buyer ID Scoping in `collect_shipping_info`**:
    Retrieve the authenticated context user via `agent.context.get_user_id()`. When present, chain `.eq('buyer_id', user_id)` onto the database update query. If the order ID does not belong to the active user, the database update matches 0 rows and returns an error without mutating another customer's record.
@@ -29,4 +28,4 @@ Following an audit of potential customer data exposure vectors inspired by recen
 
 - **Security**: Completely closes the cross-origin authenticated read vulnerability on `pages.dev` and prevents order hijacking via the conversational agent.
 - **Privacy & Compliance**: Eliminates plaintext PII in logs, adhering to Malaysian Personal Data Protection Act 2010 (PDPA) security standards.
-- **Compatibility**: The frontend running on `https://negolah.my`, `https://nego-lah.pages.dev`, or branch preview URLs (e.g., `https://pr-12.nego-lah.pages.dev`) continues to operate normally without any client-side changes.
+- **Compatibility**: The frontend running on `https://negolah.my`, `https://gg-selling-ez.pages.dev`, or branch preview URLs (e.g., `https://pr-12.gg-selling-ez.pages.dev`) continues to operate normally without any client-side changes.

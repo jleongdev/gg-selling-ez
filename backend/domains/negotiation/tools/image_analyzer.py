@@ -17,9 +17,9 @@ import asyncio
 import json
 
 from langchain_core.messages import HumanMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_openai import ChatOpenAI
 
-from core.env import GEMINI_API_KEY
+from core.env import ILMU_API_KEY, ILMU_BASE_URL, ILMU_VISION_MODEL
 from core.logger import logger
 
 # Every extra photo costs upload bandwidth and vision-model latency while
@@ -131,8 +131,13 @@ class ImageAnalyzerService:
 
     def __init__(self):
         self.model = (
-            ChatGoogleGenerativeAI(model="gemini-3.8-flash", temperature=0.3, google_api_key=GEMINI_API_KEY)
-            if GEMINI_API_KEY
+            ChatOpenAI(
+                model=ILMU_VISION_MODEL,
+                api_key=ILMU_API_KEY,
+                base_url=ILMU_BASE_URL,
+                temperature=0.3,
+            )
+            if ILMU_API_KEY
             else None
         )
 
@@ -276,7 +281,7 @@ class ImageAnalyzerService:
             "condition": "Good",
             "category": "Other",
             "suggested_keywords": [],
-            "error": "Image analysis unavailable. Please set GEMINI_API_KEY.",
+            "error": "Image analysis unavailable. Please set ILMU_API_KEY.",
         }
 
 

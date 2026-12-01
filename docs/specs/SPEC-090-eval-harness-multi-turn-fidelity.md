@@ -3,7 +3,6 @@ id: SPEC-090
 title: Eval Harness Multi-Turn Fidelity
 status: complete
 priority: high
-created: 2026-09-15
 tags: [evals, agent, tooling, negotiation]
 assigned: agent
 ---

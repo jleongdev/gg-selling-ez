@@ -1,39 +1,44 @@
 # Contributing
 
-Nego-Lah is a single-maintainer project. The source is public to read, but it is **not open
-source**: the [licence](LICENSE) reserves all rights. Bug reports and security reports are welcome;
-pull requests from outside are accepted only by prior agreement, so open an issue first.
+`gg-selling-ez` is a team hackathon project licensed under the [MIT License](LICENSE).
+Read [AGENTS.md](AGENTS.md) before you change code or documentation.
 
-## Reporting
+## Setup
 
-- **Bugs and ideas:** open an [issue](https://github.com/terryong31/nego-lah/issues/new/choose).
-- **Security vulnerabilities:** never in a public issue. Follow [SECURITY.md](SECURITY.md).
+Run the one-command setup script for your OS:
 
-## Making a change
+```bash
+# macOS
+chmod +x scripts/setup.sh && ./scripts/setup.sh
 
-The full rules, written for people and coding agents alike, are in [AGENTS.md](AGENTS.md). In short:
+# Windows (PowerShell)
+powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1
+```
 
-1. **Spec first.** Any non-trivial change starts as a spec in `docs/specs/` from the
-   [template](docs/specs/TEMPLATE.md). A hard-to-reverse architectural choice also gets an
-   [ADR](docs/adr/README.md).
-2. **Test first.** Write the failing test, then the code. Backend coverage must stay at or above 88%.
-3. **Respect the boundaries.** Domains import only downward
-   (`identity < catalog < billing < negotiation`); `backend/tests/test_domain_boundaries.py`
-   enforces it.
-4. **Update the docs in the same PR.** If behaviour changes, change the living doc that
-   describes it ([docs/README.md](docs/README.md)). Run `mise run docs:openapi` after a route
-   change and `mise run docs:index` after adding a spec or ADR.
-5. **Check locally:** `mise run lint`, `mise run test`, `mise run docs:lint`, `mise run docs:prose`.
-   The pre-push hook runs the tests for you. `mise run docs:stale` lists docs your change may have
-   made stale.
+Then run `mise run dev` to start the local stack.
+See [Getting Started](docs/tutorials/getting-started.md) for details.
 
-Setup: [Getting started](docs/tutorials/getting-started.md).
+## Making a Change
 
-## Commit messages
+1. **Follow your PRD:** Check your workstream in `docs/prd/`.
+2. **Respect domain boundaries:** Domains import strictly downward (`identity < catalog < billing < negotiation`). Run `uv run pytest tests/test_domain_boundaries.py`.
+3. **Update OpenAPI:** Run `mise run docs:openapi` after you change FastAPI routes.
+4. **Write docs in ASD-STE100:** Keep sentences short, active, and exact.
+5. **Run local checks:** Run `mise run lint` and `mise run test:backend` before you push.
 
-[Conventional Commits](https://www.conventionalcommits.org/) with a scope:
-`fix(api): …`, `feat(web): …`, `docs: …`. Reference the spec, e.g. `(SPEC-102)`.
+## Commit Messages
+
+Use [Conventional Commits](https://www.conventionalcommits.org/) with a scope:
+- `feat(api): add telegram seller webhook`
+- `feat(web): connect storefront catalog`
+- `fix(billing): handle payout status`
+- `docs: update deployment guide`
+
+## Reporting Bugs and Security Issues
+
+- **Bugs and features:** Open a [GitHub issue](https://github.com/terryong31/gg-selling-ez/issues/new/choose).
+- **Security bugs:** Follow [SECURITY.md](SECURITY.md). Do not open a public issue.
 
 ## Conduct
 
-Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

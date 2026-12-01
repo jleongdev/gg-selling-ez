@@ -13,7 +13,7 @@ signer regression fails here rather than as a 403 on the first prod upload.
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
+import httpx2
 import pytest
 
 from core import media
@@ -115,7 +115,7 @@ def _store(handler):
         access_key_id="AKIDEXAMPLE",
         secret_access_key="wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
         bucket="media-bucket",
-        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        client=httpx2.Client(transport=httpx2.MockTransport(handler)),
         now=lambda: FIXED_NOW,
     )
 
@@ -125,7 +125,7 @@ def test_put_signs_the_request_exactly_as_botocore_does():
 
     def handler(request):
         seen.append(request)
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
     _store(handler).put("items/abc/1a2b.jpeg", b"jpeg-bytes", "image/jpeg")
 
@@ -148,7 +148,7 @@ def test_list_signs_its_query_string_exactly_as_botocore_does():
 
     def handler(request):
         seen.append(request)
-        return httpx.Response(200, text="<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>")
+        return httpx2.Response(200, text="<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>")
 
     assert _store(handler).list("avatars/u-1/") == []
     assert str(seen[0].url) == "https://acct.r2.cloudflarestorage.com/media-bucket?list-type=2&prefix=avatars%2Fu-1%2F"
@@ -156,13 +156,13 @@ def test_list_signs_its_query_string_exactly_as_botocore_does():
 
 
 def test_put_raises_when_r2_refuses():
-    store = _store(lambda request: httpx.Response(403, text="SignatureDoesNotMatch"))
-    with pytest.raises(httpx.HTTPStatusError):
+    store = _store(lambda request: httpx2.Response(403, text="SignatureDoesNotMatch"))
+    with pytest.raises(httpx2.HTTPStatusError):
         store.put("items/a/0.jpeg", b"x", "image/jpeg")
 
 
 def test_put_refuses_a_key_that_is_not_one_of_ours():
-    store = _store(lambda request: httpx.Response(200))
+    store = _store(lambda request: httpx2.Response(200))
     with pytest.raises(ValueError):
         store.put("../escape.png", b"x", "image/png")
 
@@ -187,7 +187,7 @@ def test_list_pages_through_every_continuation_token():
             + body.replace("<Key>", "<Contents><Key>").replace("</Key>", "</Key></Contents>")
             + "</ListBucketResult>"
         )
-        return httpx.Response(200, text=xml)
+        return httpx2.Response(200, text=xml)
 
     keys = _store(handler).list("avatars/u-1/")
 
@@ -200,7 +200,7 @@ def test_delete_removes_each_key():
 
     def handler(request):
         deleted.append((request.method, request.url.path))
-        return httpx.Response(204)
+        return httpx2.Response(204)
 
     _store(handler).delete(["items/a/0.jpeg", "items/a/1.jpeg"])
 
@@ -211,7 +211,7 @@ def test_delete_removes_each_key():
 
 
 def test_exists_reads_head():
-    store = _store(lambda request: httpx.Response(200 if request.url.path.endswith("here.png") else 404))
+    store = _store(lambda request: httpx2.Response(200 if request.url.path.endswith("here.png") else 404))
     assert store.exists("items/a/here.png") is True
     assert store.exists("items/a/gone.png") is False
 

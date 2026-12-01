@@ -22,7 +22,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import httpx
+import httpx2
 import pytest
 from fastapi import Response
 from supabase_auth.errors import AuthApiError, AuthRetryableError
@@ -334,7 +334,7 @@ def test_a_failed_refresh_revokes_rather_than_401ing_forever(monkeypatch):
 @pytest.mark.parametrize(
     "error",
     [
-        httpx.ConnectTimeout("timed out"),
+        httpx2.ConnectTimeout("timed out"),
         AuthRetryableError("upstream unavailable", 503),
         AuthApiError("bad gateway", 502, None),
     ],

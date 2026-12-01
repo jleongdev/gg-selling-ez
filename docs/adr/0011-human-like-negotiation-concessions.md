@@ -1,7 +1,6 @@
 # ADR-0011: Human-Like Negotiation Concessions
 
 - Status: Accepted
-- Date: 2026-09-09
 - Deciders: Terry (owner), AI Agent
 - Relates to: SPEC-047; revises the concession mechanics of SPEC-044 (the floor-confidentiality invariant is kept)
 

@@ -1,68 +1,43 @@
-# Repository Guide
+# Repository Structure
 
-Where things live and which tools run them. Living document. Rules for changing code are in
-[`AGENTS.md`](../../AGENTS.md); this page is the map.
+`gg-selling-ez` is a monorepo containing the FastAPI backend, the React/Next.js frontend, Supabase migrations, onboarding scripts, and documentation.
 
-## Layout
+---
 
-```text
-nego-lah/
-├── frontend/                 Nuxt 4 SPA (ssr: false) → Cloudflare Pages
-│   ├── app/                  pages, components, composables, stores, middleware, plugins
-│   ├── i18n/                 en / ms / zh message catalogues
-│   ├── build/                build-time helpers (CSP source, legal-page injection)
-│   ├── tests/                Vitest
-│   └── wrangler.toml         Pages config
-│
-├── backend/                  FastAPI modular monolith → AWS Lightsail (Docker)
-│   ├── main.py               app, middleware, routers, lifespan loops, bus wiring
-│   ├── core/                 infrastructure: env, Redis, Supabase connector, CSRF, bus, email…
-│   ├── domains/              identity · catalog · billing · negotiation (+ webhooks)
-│   ├── console/              admin screens that compose several domains
-│   ├── templates/emails/     Jinja "Ledger" email templates
-│   ├── evals/                agent evaluation harness (mise run eval:agent)
-│   ├── scripts/              operational scripts (admin, migrations, diagnostics, docs)
-│   └── tests/                pytest, 88% coverage gate
-│
-├── supabase/
-│   ├── migrations/           append-only SQL; applied to production by CI
-│   └── templates/            Supabase Auth email templates
-│
-├── video/                    Remotion source for the homepage intro (ADR-0031)
-├── docs/                     this documentation
-├── scripts/                  host-level scripts (Lightsail firewall)
-├── .github/workflows/        deploy.yml (CI/CD), ops-revoke-sessions.yml
-├── docker-compose.yml        production stack: Caddy + backend (Redis is managed Upstash)
-├── Caddyfile                 TLS and reverse proxy
-├── mise.toml                 tool versions and every task
-└── lefthook.yml              git hooks
+## Top-Level Layout
+
 ```
-
-The backend's internal rules — layers, domain ranking, table ownership, the event bus — are
-described in [Architecture](../architecture/README.md#backend-structure) and enforced by
-`backend/tests/test_domain_boundaries.py`.
-
-## Toolchain
-
-[mise](https://mise.jdx.dev/) pins every tool and defines every task. `mise tasks` lists them.
-
-| Tool | Used for |
-|------|----------|
-| `uv` | Python dependencies and the `backend/.venv` virtualenv |
-| `bun` | Frontend and video dependencies and scripts |
-| `infisical` | Injecting secrets into dev, CI and production processes |
-| `lefthook` | Git hooks: lint on commit; backend tests and frontend typecheck on push |
-
-## Everyday tasks
-
-| Task | Command |
-|------|---------|
-| Run everything locally | `mise run dev` |
-| Tests (backend + frontend) | `mise run test` |
-| Lint / typecheck | `mise run lint`, `mise run typecheck` |
-| Dependency audit | `mise run audit` |
-| Validate migration files | `mise run db:validate` |
-| Regenerate API spec / doc indexes | `mise run docs:openapi`, `mise run docs:index` |
-| Evaluate the agent | `mise run eval:agent` |
-
-Step-by-step guides are in [How-to](../how-to/README.md).
+gg-selling-ez/
+├── AGENTS.md                 # Engineering, ASD-STE100, and domain boundary rules
+├── README.md                 # Project overview and quickstart
+├── mise.toml                 # Toolchain (uv, bun, node, infisical, lefthook, supabase) & tasks
+├── .infisical.yaml           # Infisical Cloud project binding
+├── lefthook.yml              # Git pre-commit (ruff) and pre-push (pytest) hooks
+├── scripts/
+│   ├── setup.sh              # One-command macOS onboarding script
+│   └── setup.ps1             # One-command Windows onboarding script
+├── backend/
+│   ├── main.py               # FastAPI entrypoint, lifespan, and bus wiring
+│   ├── core/                 # Shared infrastructure (env, cache, connector, csrf, media, bus)
+│   ├── domains/              # Bounded contexts: identity, catalog, billing, negotiation, webhooks
+│   ├── console/              # Admin composition root (mounts protected /admin/* routers)
+│   ├── templates/emails/     # Jinja2 email templates (gg-selling-ez Indigo design)
+│   ├── scripts/              # Ops scripts (promote_admin, run_migrations, validate_migrations)
+│   └── tests/                # Pytest test suite and domain boundary enforcement
+├── frontend/                 # React / Next.js storefront & Admin Console (built by EX)
+├── supabase/
+│   ├── config.toml           # Supabase project config
+│   ├── migrations/           # Append-only SQL migrations
+│   └── templates/            # Supabase Auth email templates
+└── docs/
+    ├── prd/                  # Team PRDs (Terry, EX, Jackson, Jason)
+    ├── api/                  # OpenAPI schema (openapi.json) and API guide
+    ├── architecture/         # System and ILMU AI agent architecture
+    ├── ci-cd/                # Vercel deployment and CI/CD guide
+    ├── data/                 # Table ownership and security boundaries
+    ├── flows/                # Seller, buyer, and consignment payout flows
+    ├── how-to/               # Task-focused operational guides
+    ├── security/             # Security anti-patterns
+    ├── specs/                # LeanSpecs
+    └── adr/                  # Architectural Decision Records
+```

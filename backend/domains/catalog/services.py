@@ -8,6 +8,9 @@ fails the build if one doesn't.
 
 from __future__ import annotations
 
+import json
+import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from core.connector import admin_supabase, user_supabase
@@ -222,6 +225,135 @@ class CatalogService:
             key = row.get("status") or "unknown"
             counts[key] = counts.get(key, 0) + 1
         return counts
+
+    # --- Telegram seller consignment CRUD ----------------------------------
+
+    @staticmethod
+    def _require_seller_telegram_id(seller_telegram_id: int | None) -> int:
+        if seller_telegram_id is None or isinstance(seller_telegram_id, bool) or int(seller_telegram_id) <= 0:
+            raise ValueError("seller_telegram_id must be a positive integer")
+        return int(seller_telegram_id)
+
+    @staticmethod
+    def get_item_seller_telegram_id(item_id: str, supabase_client: Any = None) -> int | None:
+        """Look up the Telegram seller ID for an item, or None for legacy admin items."""
+        client = supabase_client or admin_supabase
+        try:
+            res = client.table("items").select("seller_telegram_id").eq("id", item_id).limit(1).execute()
+            if res and res.data:
+                return res.data[0].get("seller_telegram_id")
+        except Exception as e:
+            logger.debug(f"Failed to lookup seller_telegram_id for {item_id}: {e}")
+        return None
+
+    @staticmethod
+    def create_item_for_seller(
+        seller_telegram_id: int,
+        payload: dict[str, Any],
+        image_paths: dict[str, str] | None = None,
+        supabase_client: Any = None,
+    ) -> dict:
+        """Create a storefront item owned by a Telegram seller (fail-closed)."""
+        tid = CatalogService._require_seller_telegram_id(seller_telegram_id)
+        client = supabase_client or admin_supabase
+        item_id = str(payload.get("id") or uuid.uuid4())
+        item_data: dict[str, Any] = {
+            "id": item_id,
+            "name": payload["name"],
+            "price": float(payload["price"]),
+            "description": payload.get("description") or "",
+            "condition": payload.get("condition") or "Good",
+            "image_path": json.dumps(image_paths or {}),
+            "status": "available",
+            "seller_telegram_id": tid,
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        if payload.get("min_price") is not None:
+            item_data["min_price"] = float(payload["min_price"])
+        if payload.get("translations") is not None:
+            item_data["translations"] = payload["translations"]
+
+        from core.cache import invalidate_item_cache
+
+        res = client.table("items").insert(item_data).execute()
+        invalidate_item_cache()
+        return res.data[0] if res and res.data else item_data
+
+    @staticmethod
+    def list_items_by_seller(seller_telegram_id: int, supabase_client: Any = None) -> list[dict]:
+        """List all non-deleted items owned by a Telegram seller (fail-closed)."""
+        tid = CatalogService._require_seller_telegram_id(seller_telegram_id)
+        client = supabase_client or admin_supabase
+        res = (
+            client.table("items")
+            .select("id, name, description, condition, price, status, image_path, created_at, seller_telegram_id")
+            .eq("seller_telegram_id", tid)
+            .is_("deleted_at", "null")
+            .order("created_at", desc=True)
+            .execute()
+        )
+        return res.data or []
+
+    @staticmethod
+    def update_item_for_seller(
+        seller_telegram_id: int,
+        item_id: str,
+        payload: dict[str, Any],
+        supabase_client: Any = None,
+    ) -> dict | None:
+        """Update an item only if owned by seller_telegram_id (fail-closed)."""
+        tid = CatalogService._require_seller_telegram_id(seller_telegram_id)
+        if not item_id:
+            raise ValueError("item_id is required")
+
+        allowed = {"name", "description", "condition", "price", "min_price", "translations", "status"}
+        updates = {k: v for k, v in payload.items() if k in allowed and v is not None}
+        if not updates:
+            return None
+        updates["updated_at"] = datetime.now(UTC).isoformat()
+
+        client = supabase_client or admin_supabase
+        res = (
+            client.table("items")
+            .update(updates)
+            .eq("id", item_id)
+            .eq("seller_telegram_id", tid)
+            .is_("deleted_at", "null")
+            .execute()
+        )
+        if not res or not res.data:
+            return None
+        from core.cache import invalidate_item_cache
+
+        invalidate_item_cache(item_id)
+        return res.data[0]
+
+    @staticmethod
+    def delete_item_for_seller(
+        seller_telegram_id: int,
+        item_id: str,
+        supabase_client: Any = None,
+    ) -> bool:
+        """Soft-delete an item only if owned by seller_telegram_id (fail-closed)."""
+        tid = CatalogService._require_seller_telegram_id(seller_telegram_id)
+        if not item_id:
+            raise ValueError("item_id is required")
+
+        client = supabase_client or admin_supabase
+        res = (
+            client.table("items")
+            .update({"deleted_at": datetime.now(UTC).isoformat()})
+            .eq("id", item_id)
+            .eq("seller_telegram_id", tid)
+            .is_("deleted_at", "null")
+            .execute()
+        )
+        deleted = bool(res and res.data)
+        if deleted:
+            from core.cache import invalidate_item_cache
+
+            invalidate_item_cache(item_id)
+        return deleted
 
 
 __all__ = [

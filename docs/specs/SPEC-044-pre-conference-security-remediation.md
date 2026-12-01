@@ -3,7 +3,6 @@ id: SPEC-044
 title: Pre-Conference Security Remediation
 status: complete
 priority: critical
-created: 2026-09-08
 tags: [backend, frontend, security, agent, uploads, turnstile]
 assigned: agent
 ---

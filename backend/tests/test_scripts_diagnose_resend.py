@@ -26,4 +26,4 @@ def test_mask_hides_local_part_of_an_email():
     assert "receipts" not in mod._mask("receipts@negolah.my")
     assert mod._mask(None) == "<unset>"
     # "Name <addr>" display forms are not secret and pass through untouched.
-    assert mod._mask("Nego-Lah <x@y.my>") == "Nego-Lah <x@y.my>"
+    assert mod._mask("gg-selling-ez <x@y.my>") == "gg-selling-ez <x@y.my>"

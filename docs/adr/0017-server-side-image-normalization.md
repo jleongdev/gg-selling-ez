@@ -1,7 +1,6 @@
 # ADR-0017: Server-Side Image Normalization (HEIF Ingest and Auto-Compression)
 
 - Status: Accepted
-- Date: 2026-09-09
 
 ## Context
 

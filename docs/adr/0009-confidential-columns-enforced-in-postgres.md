@@ -1,7 +1,6 @@
 # ADR-0009: Seller-Confidential Columns Enforced in Postgres, Not Just in the API
 
 - Status: Accepted
-- Date: 2026-09-06
 - Deciders: Terry (owner), AI Agent
 - Consulted: SPEC-036, ADR-0004
 

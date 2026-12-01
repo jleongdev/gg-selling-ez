@@ -1,66 +1,40 @@
 # API Reference
 
-The complete, machine-readable contract is **[`openapi.json`](openapi.json)** (OpenAPI 3.1). It is
-exported from the running app, not written by hand, and `backend/tests/test_docs.py` fails if it
-drifts. After changing a route, run:
+The backend is a FastAPI modular monolith.
+Read the machine-readable schema in [`openapi.json`](openapi.json) or open Swagger UI at `http://localhost:8000/docs` when running locally.
+Run `mise run docs:openapi` after you add or change FastAPI routes.
 
-```bash
-mise run docs:openapi
-```
+---
 
-This page explains what the schema cannot: how to authenticate, and how the routes are grouped.
+## Authentication and CSRF
 
-## Base URLs
+FastAPI manages all authentication server-side.
+Do not install `@supabase/supabase-js` in the frontend.
 
-| Environment | API | Interactive docs |
-|-------------|-----|------------------|
-| Production | `https://api.negolah.my` | Disabled (`docs_url`, `redoc_url` and `openapi_url` are off in production) |
-| Local | `http://localhost:8000` | [`/docs`](http://localhost:8000/docs) (Swagger UI), [`/redoc`](http://localhost:8000/redoc) |
+1. **Buyer Sessions:**
+   - FastAPI issues an httpOnly `nl_sid` session cookie and a readable `nl_csrf` cookie.
+   - Send `credentials: 'include'` on every request.
+   - Send the `nl_csrf` cookie value in the `X-CSRF-Token` header on every `POST`, `PATCH`, `PUT`, and `DELETE` request.
+2. **Admin Sessions (`/_console`):**
+   - Admin login uses email, password, and email OTP 2FA.
+   - FastAPI issues an httpOnly `admin_sid` cookie and a readable `csrf_token` cookie.
+   - Send `credentials: 'include'` and the `X-CSRF-Token` header on every mutating `/admin/*` request.
+3. **Webhooks (CSRF-Exempt):**
+   - `POST /payment/webhook/stripe` verifies the Stripe signature header.
+   - `POST /webhooks/resend` verifies the Svix signature header.
+   - `POST /webhooks/telegram` verifies the `X-Telegram-Bot-Api-Secret-Token` header against `TELEGRAM_WEBHOOK_SECRET`.
 
-## Authentication
+---
 
-There are no bearer tokens in the browser. Both audiences use an opaque, `httpOnly` session cookie
-whose Supabase tokens live in Redis on the server ([ADR-0028](../adr/0028-buyer-sessions-move-behind-the-api.md)).
+## Main Route Groups
 
-| Audience | Session cookie | Sign in | Mutations require |
-|----------|----------------|---------|-------------------|
-| Buyer | `nl_sid` | `POST /auth/login`, `POST /auth/register`, or Google via `GET /auth/oauth/start` → `GET /auth/callback` | `X-CSRF-Token` header matching the CSRF cookie (double submit) |
-| Admin | `admin_sid` | `POST /admin/auth/login` (password) → `POST /admin/auth/verify-2fa` (email OTP) | `X-CSRF-Token` header (`GET /admin/auth/csrf`) |
-
-- Send requests with `credentials: 'include'`. In the SPA, `useApi()` does this and attaches the
-  CSRF header.
-- Server-sent event streams (`GET /chat/notifications/stream`, `GET /admin/chats/{user_id}/stream`)
-  authenticate with the same cookie via `EventSource(url, { withCredentials: true })`. No route
-  accepts a credential in the query string.
-- `POST /auth/login`, `/auth/register`, `/auth/password/forgot` and `/admin/auth/login` require a
-  Cloudflare Turnstile token in production.
-- Signature-authenticated webhooks are the only unauthenticated mutations:
-  `POST /payment/webhook/stripe` (`Stripe-Signature`) and `POST /webhooks/resend` (Svix).
-
-## Route groups
-
-| Prefix | Domain | Audience | What it covers |
-|--------|--------|----------|----------------|
-| `/auth` | identity | Public → buyer | Sign-in, registration, OAuth, password reset, `GET /auth/session`. |
-| `/user/{user_id}` | identity | Buyer (self only) | Profile, email, password, language, account deletion. |
-| `/items` | catalog | Public | Listings, featured items, item detail (never `min_price`). |
-| `/chat` | negotiation | Buyer | `POST /chat/stream` sends a message and streams the agent's reply (SSE); history, unread count, read receipts, typing, the notification stream. |
-| `/payment` | billing | Buyer | Checkout at the negotiated price, payment confirmation, orders; the Stripe webhook. |
-| `/admin` | identity, catalog, billing, negotiation, console | Admin | Auth, listings (with AI image analysis and market valuation), orders and refunds, shipment tracking, users, the chat inbox and hand-over. |
-| `/webhooks/resend` | webhooks | Resend | Inbound email relay. |
-| `/health`, `/ready` | — | Monitors | Liveness; readiness (checks Redis, 503 when down). |
-
-Buyer routes that take a `{user_id}` check it against the session and reject a mismatch; they never
-fall back to an unscoped query ([anti-pattern 1.2](../security/ANTI_PATTERNS.md#anti-pattern-12-optional-user-scoping-in-service-role-operations-idor--fail-open)).
-
-## Rate limits
-
-Requests are counted per client IP before routing (`core/rate_limit_middleware.py`) and per user
-on expensive routes such as `POST /chat/stream`. A limited request gets `429`.
-
-## Generating a client
-
-```bash
-npx @openapitools/openapi-generator-cli generate \
-  -i docs/api/openapi.json -g typescript-fetch -o /tmp/nego-lah-client
-```
+| Prefix | Domain | Purpose |
+| --- | --- | --- |
+| `/auth/*` | `identity` | Buyer login, registration, logout, and OAuth callback |
+| `/user/*` | `identity` | Buyer profile and preferences |
+| `/items/*` | `catalog` | Public storefront item listing, search, and detail (never returns `min_price`) |
+| `/chat/*` | `negotiation` | Real-time AI negotiation chat and SSE stream (`EventSource` with `withCredentials: true`) |
+| `/payment/*` | `billing` | Stripe Checkout confirmation, order history, and Stripe webhook |
+| `/webhooks/*` | `webhooks` | Inbound webhooks (Resend, Telegram bot) |
+| `/admin/*` | `console` + domains | Admin 2FA auth, items, chats, orders, and seller payout (`PATCH /admin/orders/{order_id}/payout`) |
+| `/health`, `/ready` | `main.py` | Liveness and readiness probes |

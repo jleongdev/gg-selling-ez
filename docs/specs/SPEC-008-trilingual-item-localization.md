@@ -3,13 +3,12 @@ id: SPEC-008
 title: Trilingual Item Localization, Determinate Upload Progress, and Modal Polish
 status: complete
 priority: high
-created: 2026-09-04
 tags: [frontend, backend, i18n, localization, ai-vision, supabase, admin]
 assigned: agent
 ---
 
 # Context & Objectives
-Nego-lah is a Malaysian marketplace operating across English (`en`), Bahasa Melayu (`ms`), and Chinese (`zh`). Previously, multilingual listing generation concatenated all languages into a single markdown description. This specification defines:
+gg-selling-ez is a Malaysian marketplace operating across English (`en`), Bahasa Melayu (`ms`), and Chinese (`zh`). Previously, multilingual listing generation concatenated all languages into a single markdown description. This specification defines:
 1. **True Trilingual Item Model**:
    - `public.items` stores a `translations` JSONB column holding `{ [locale]: { name, description, condition } }`.
    - The top-level `name`, `description`, `condition` act as the default fallback.
@@ -39,7 +38,7 @@ Nego-lah is a Malaysian marketplace operating across English (`en`), Bahasa Mela
 - [x] **Full Automated Test Coverage**:
   - Vitest tests for `AdminItems.vue`, `ItemCard.vue`, `items/[id].vue`, and backend pytest tests pass with zero regressions.
 
-> **Verified 2026-10-07.** Migration `20260701000000_item_translations.sql`; determinate `UProgress`
+> **Verified .** Migration `20260701000000_item_translations.sql`; determinate `UProgress`
 > and translation tabs in `AdminItemFormModal.vue` (the modal was extracted from `AdminItems.vue`);
 > no "Auto-filled by AI" alert remains; `listing_pipeline.py` returns `translations`; `ItemCard.vue`
 > and `items/[id].vue` resolve through `localizedItemField`. Tests: `AdminItemFormModal.test.ts`,

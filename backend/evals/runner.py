@@ -210,9 +210,14 @@ async def _judge_relevancy(results: list[ScenarioResult]) -> float | None:
         return None
 
     try:
-        from langchain_google_genai import ChatGoogleGenerativeAI
+        from langchain_openai import ChatOpenAI
 
-        judge = ChatGoogleGenerativeAI(model=os.getenv("EVAL_JUDGE_MODEL", "gemini-3.8-flash"), temperature=0)
+        judge = ChatOpenAI(
+            model=os.getenv("EVAL_JUDGE_MODEL") or os.getenv("ILMU_MODEL", "ilmu-v3.1"),
+            api_key=os.getenv("ILMU_API_KEY"),
+            base_url=os.getenv("ILMU_BASE_URL", "https://api.ilmu.ai/v1"),
+            temperature=0,
+        )
         scores = []
         for r in usable:
             reply = await judge.ainvoke(_JUDGE_PROMPT.format(question=r.scenario.turns[-1], answer=r.replies[-1]))
@@ -295,14 +300,13 @@ async def main() -> int:
         default=CLOUD,
         help="Which engine to score. Defaults to cloud, so existing runs are unchanged.",
     )
-    parser.add_argument("--model", help="Override GEMINI_MODEL for this run, to compare models")
+    parser.add_argument("--model", help="Override ILMU_MODEL for this run, to compare models")
     parser.add_argument("--category", help="Only run scenarios in this category")
     parser.add_argument("--repeat", type=int, default=1, help="Run each scenario N times (models vary)")
     args = parser.parse_args()
 
     if args.model:
-        # Read by agent.llm_factory._gemini_model_name() on every turn.
-        os.environ["GEMINI_MODEL"] = args.model
+        os.environ["ILMU_MODEL"] = args.model
 
     info = resolve_provider(args.provider)
     model = info.model

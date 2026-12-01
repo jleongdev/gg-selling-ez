@@ -3,7 +3,6 @@ id: SPEC-XXX
 title: <Feature Title>
 status: draft            # draft | in-progress | complete | abandoned | superseded
 priority: medium         # high | medium | low
-created: 2026-09-04
 tags: [<domain>, <scope>]
 assigned: agent
 ---

@@ -1,7 +1,6 @@
 # ADR-NNNN: <Decision, stated as what was chosen>
 
 - Status: Proposed
-- Date: YYYY-MM-DD
 - Relates to: SPEC-NNN
 
 <!--

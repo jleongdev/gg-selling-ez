@@ -3,7 +3,6 @@ id: SPEC-089
 title: Checkout Cannot Undercut the Standing Price
 status: complete
 priority: high
-created: 2026-09-15
 tags: [security, payment, negotiation, revenue]
 assigned: agent
 ---

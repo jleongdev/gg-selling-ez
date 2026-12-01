@@ -3,7 +3,6 @@ id: SPEC-036
 title: Confidential item fields never leave the server
 status: complete
 priority: high
-created: 2026-09-06
 tags: [catalog, security, rls, api]
 assigned: agent
 ---

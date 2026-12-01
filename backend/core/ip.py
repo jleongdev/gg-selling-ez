@@ -1,5 +1,5 @@
 """
-Client IP resolution for Nego-Lah.
+Client IP resolution for gg-selling-ez.
 
 Behind Cloudflare and Caddy:
 - Caddy resolves the client IP itself — from `CF-Connecting-IP` only when the

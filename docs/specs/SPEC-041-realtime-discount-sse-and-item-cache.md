@@ -3,7 +3,6 @@ id: SPEC-041
 title: Real-Time Discount SSE Signal and Item Cache
 status: complete
 priority: high
-created: 2026-09-06
 tags: [backend, frontend, sse, negotiation, performance]
 assigned: agent
 ---

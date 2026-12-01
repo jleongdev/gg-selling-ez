@@ -1,7 +1,6 @@
 # ADR-0019: Seller-Reported Shipment Tracking
 
 - Status: Accepted
-- Date: 2026-09-10
 
 ## Context
 

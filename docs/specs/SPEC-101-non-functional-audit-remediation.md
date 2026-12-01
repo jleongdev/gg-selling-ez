@@ -1,15 +1,14 @@
 ---
 id: SPEC-101
-title: Non-Functional Audit Remediation (2026-10-06)
+title: Non-Functional Audit Remediation
 status: complete
 priority: high
-created: 2026-10-07
 tags: [security, privacy, reliability, scalability, ci, frontend, backend]
 assigned: agent
 ---
 
 # Context & Objectives
-The [2026-10-06 non-functional audit](../audits/2026-10-06-non-functional-audit.md) found live
+The  non-functional audit found live
 session cookies in Sentry, a decompression bomb that OOM-kills the API, an admin inbox frozen at
 the oldest 1,000 messages, Redis calls that can block forever, a sliding rate-limit window, a
 frontend with no CVE gate, and deploys that report green without checking the new image is up.
@@ -47,7 +46,7 @@ console, a plan decision or a larger redesign are listed as out of scope, not si
 - `IdentityService.list_all_users(client)` pages GoTrue at 1,000/page.
 - `core.cache.FIXED_WINDOW_SCRIPT`: `INCR`; `EXPIRE` only when `TTL < 0`. Allowed iff count ≤ max.
 - `GET /ready` → `{status, redis, notifications_distributed}`; 200 or 503. Exempt from the IP limiter.
-- Compose image: `ghcr.io/…/nego-lah-backend:${BACKEND_IMAGE_TAG:-latest}`.
+- Compose image: `ghcr.io/…/gg-selling-ez-backend:${BACKEND_IMAGE_TAG:-latest}`.
 
 # TDD Scenarios
 - [x] A captured Sentry event has no `cookies` and filtered credential headers (`test_telemetry.py`).

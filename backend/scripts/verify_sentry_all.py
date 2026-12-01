@@ -74,7 +74,7 @@ def verify_all():
     logger.setLevel(logging.INFO)
 
     with sentry_sdk.start_transaction(op="verification.trace", name="Full Sentry Verification Transaction"):
-        logger.info("📡 Sentry log verification: Nego-Lah backend telemetry operational.")
+        logger.info("📡 Sentry log verification: gg-selling-ez backend telemetry operational.")
 
         # 3. Metrics
         try:

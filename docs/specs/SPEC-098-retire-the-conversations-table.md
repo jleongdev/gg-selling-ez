@@ -3,7 +3,6 @@ id: SPEC-098
 title: Retire the `conversations` Table — Reversibly
 status: complete
 priority: medium
-created: 2026-09-20
 tags: [backend, database, migrations, negotiation, data-safety]
 assigned: agent
 ---

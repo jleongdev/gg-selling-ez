@@ -3,14 +3,13 @@ id: SPEC-110
 title: Password Changes End Other Sessions, Refunds Replay, Chat Attachments Are Bounded
 status: complete
 priority: medium
-created: 2026-10-27
 tags: [security, auth, billing, chat, cookies, audit]
 assigned: agent
 ---
 
 # Context & Objectives
 
-The 2026-10-27 white-box audit (`docs/audits/2026-10-27-comprehensive-white-box-audit.md`)
+The  white-box audit (`docs/audits/-comprehensive-white-box-audit.md`)
 raised SEC-10..SEC-15. Each was checked against the code before fixing:
 
 - **SEC-10 (valid).** Buyer sessions are keyed only by sid, so a password change or reset could not
@@ -46,7 +45,7 @@ raised SEC-10..SEC-15. Each was checked against the code before fixing:
 - [x] `USER_COOKIE_DOMAIN` and `ADMIN_COOKIE_DOMAIN` default to host-only. `CSRF_COOKIE_DOMAIN` stays
       `.negolah.my` because the SPA reads it.
 - [x] Setting or clearing a session cookie also expires the copy under the old `.negolah.my`
-      domain, so a pre-deploy cookie cannot survive sign-out. This cleanup can be removed after 2026-12-01.
+      domain, so a pre-deploy cookie cannot survive sign-out. This cleanup can be removed after .
 - [x] `POST /auth/login` is limited to 10 attempts per 15 min per email+IP and 30 per email from any
       address. Over the limit it returns 429 before Supabase is called.
 

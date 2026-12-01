@@ -3,7 +3,6 @@ id: SPEC-084
 title: Server-Enforced Negotiation Ratchet
 status: complete
 priority: high
-created: 2026-09-15
 tags: [agent, negotiation, pricing, revenue]
 assigned: agent
 ---

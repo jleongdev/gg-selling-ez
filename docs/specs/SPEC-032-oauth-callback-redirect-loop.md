@@ -3,7 +3,6 @@ id: SPEC-032
 title: OAuth callback stranded on the confirming spinner
 status: complete
 priority: high
-created: 2026-09-06
 tags: [identity, auth, frontend, routing]
 assigned: agent
 ---

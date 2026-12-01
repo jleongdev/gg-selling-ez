@@ -3,7 +3,6 @@ id: SPEC-061
 title: Buyer Unread State Survives a Reload
 status: complete
 priority: high
-created: 2026-09-10
 tags: [chat, notifications, frontend, supabase]
 assigned: agent
 ---

@@ -1,7 +1,6 @@
 # ADR-0033: User media is served from R2 on our own domain and stored as keys
 
 - Status: Accepted
-- Date: 2026-10-14
 - Relates to: SPEC-108; completes ADR-0010's follow-on; closes the read-side gap in ADR-0028
 
 ## Context

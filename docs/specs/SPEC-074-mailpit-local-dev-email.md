@@ -3,7 +3,6 @@ id: SPEC-074
 title: Mailpit Local Dev Email + Dev Resend Retirement Plan
 status: complete
 priority: medium
-created: 2026-09-12
 tags: [email, developer-experience, infrastructure]
 assigned: agent
 ---
@@ -38,7 +37,7 @@ Objectives:
 # Technical Design & Contracts
 - `env.py`: `SMTP_HOST` (unset in prod), `SMTP_PORT` (default 1025), and
   `SMTP_FROM` (sender display address; falls back to `RESEND_FORWARD_FROM`,
-  then `Nego-Lah <noreply@negolah.my>`).
+  then `gg-selling-ez <noreply@negolah.my>`).
 - `email_service`: new `_send_email(to, subject, html)` dispatcher — SMTP when
   `SMTP_HOST` is set, else the existing `_send_email_via_resend` (unchanged).
   SMTP delivery uses stdlib `smtplib` + `EmailMessage` with an HTML part and a
@@ -46,10 +45,10 @@ Objectives:
 - Transport precedence: `SMTP_HOST` beats `RESEND_API_KEY`, so a dev machine
   that still carries the Resend key from Infisical cannot silently keep
   sending real mail.
-- Mailpit runs as a local Docker container (`nego-lah-mailpit`) managed by a
+- Mailpit runs as a local Docker container (`gg-selling-ez-mailpit`) managed by a
   mise task — deliberately NOT in the prod `docker-compose.yml`.
 
-# Dev Resend Retirement (Phase 2 — executed 2026-09-12)
+# Dev Resend Retirement (Phase 2 — executed )
 - [x] `RESEND_API_KEY` deleted from the Infisical dev `/Backend` env
       (`infisical secrets delete --type shared` — it is a shared secret, and
       the default personal-type delete 404s) and from the local gitignored
@@ -58,7 +57,7 @@ Objectives:
 - [x] Multi-sender fallback loop removed from `_send_email_via_resend`;
       Resend now sends from the single verified `RESEND_FORWARD_FROM` sender
       and fails closed when it is unset (prod keeps
-      `Nego-Lah <receipts@negolah.my>`).
+      `gg-selling-ez <receipts@negolah.my>`).
 - [x] The admin OTP fallback (`admin_session.py`) no longer calls the Resend
       API with its own sandbox sender loop — it renders its template and hands
       off to the shared funnel via `send_email_raw` (Mailpit in dev).

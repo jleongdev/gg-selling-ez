@@ -4,7 +4,6 @@ sys.path.append("..")
 
 import asyncio
 import json
-import uuid
 
 from langchain_core.messages import (
     AIMessage,
@@ -23,8 +22,6 @@ from .config import (
     AGENT_TOOL_RESULT_MAX_CHARS,
     AGENT_TOOL_TRACE_TURNS,
     CLOUD_AGENT_TEMPERATURE,
-    LOCAL_AGENT_TEMPERATURE,
-    LOCAL_SELLER_PERSONA,
     SELLER_PERSONA,
 )
 from .context import (
@@ -33,13 +30,10 @@ from .context import (
     pending_handoff,
     set_context,
 )
-from .decide import TurnDecision, build_brief, decide_turn
 from .knowledge import item_knowledge_card, turn_needs_vision
 from .link_guard import sanitize_payment_links, split_safe_prefix
-from .llm_factory import ProviderInfo, current_provider, get_chat_model, hybrid_llm_session
+from .llm_factory import ProviderInfo, current_provider, get_chat_model, llm_session
 from .memory import ConversationMemory
-from .speak import build_messages as build_speaker_messages
-from .speak import history_digest, speaker_model
 
 # Import Direct Tools (Unified Single-Agent Architecture - SPEC-079 / ADR-0026)
 from .tools.items import get_item_info, list_all_items, search_items
@@ -199,7 +193,7 @@ CUSTOMER_AGENT_PROMPT = (
     + """
 
 SYSTEM INSTRUCTIONS:
-You are the Lead Negotiator and Customer Service AI for 'Nego-Lah'.
+You are the Lead Negotiator and Customer Service AI for 'gg-selling-ez'.
 You have direct access to domain tools to assist buyers:
 1. `search_items` / `list_all_items` / `get_item_info`: For finding items, checking stock, and inspecting listing details.
 2. `create_checkout_link` / `cancel_payment_link`: For generating Stripe checkout links or cancelling active sessions.
@@ -211,7 +205,7 @@ You have direct access to domain tools to assist buyers:
 8. `transfer_to_human`: To transfer the chat to Terry (the human seller) if requested, if you are unable to help, or if the buyer wants cash on delivery (COD) or a physical meet-up.
 
 YOUR ROLE:
-- Talk to the user in your persona (Nego-Lah).
+- Talk to the user in your persona (gg-selling-ez).
 - Negotiate prices using `evaluate_offer` and your judgment.
 - If the user asks about availability/items -> Use catalog search and lookup tools directly.
 - If the user asks about past orders or you need to check if they bought something -> Use `check_user_orders`.
@@ -228,89 +222,29 @@ IMPORTANT:
 """
 )
 
-LOCAL_CUSTOMER_AGENT_PROMPT = (
-    LOCAL_SELLER_PERSONA
-    + """
-
-===== YOUR JOB, IN ORDER =====
-You are the negotiator and customer service agent for 'Nego-Lah'.
-
-1. The buyer names a price -> call `evaluate_offer`, then say what its verb tells you.
-2. The buyer asks what is available -> call `search_items` or `list_all_items`.
-3. The buyer asks about an item you do not have an id for -> call `search_items` first.
-4. The buyer asks about a past order or delivery -> call `check_user_orders`.
-5. A price is agreed AND confirmed -> call `create_checkout_link`.
-6. The buyer gives shipping details -> call `collect_shipping_info`.
-7. The buyer wants a human, COD, a meet-up, or you are stuck -> call `transfer_to_human`.
-
-IDS:
-- `evaluate_offer` and `create_checkout_link` need the item's REAL 36-character UUID.
-  Never invent one. If you do not have it, call `search_items` and use what it returns.
-- `create_checkout_link` needs both `item_id` and `agreed_price`.
-- `collect_shipping_info` needs an `order_id`. Get it from `check_user_orders`. Never ask
-  the buyer for it.
-"""
-)
-
-
-def customer_prompt_for(info: ProviderInfo | None) -> str:
-    """The system prompt for the engine serving this turn (SPEC-081).
-
-    The self-hosted Qwen and Gemini fail differently enough that one prompt
-    cannot serve both: see `LOCAL_SELLER_PERSONA` for what the shared prompt
-    did to Qwen's tool calling. `None` — a script, a standalone tool call, a
-    test outside `hybrid_llm_session()` — takes the cloud prompt, matching the
-    cloud default everywhere else in the dispatcher.
-    """
-    return LOCAL_CUSTOMER_AGENT_PROMPT if (info is not None and info.is_local) else CUSTOMER_AGENT_PROMPT
+def customer_prompt_for(info: ProviderInfo | None = None) -> str:
+    """Return the system prompt for the cloud ILMU AI agent."""
+    return CUSTOMER_AGENT_PROMPT
 
 
 def _select_customer_prompt(state):
-    """Resolve the system prompt for THIS turn from the pinned provider.
-
-    Passed to `create_react_agent` as a callable for the same reason
-    `_select_customer_model` is: the graph is compiled once and cached, so a
-    frozen string would pin every future turn to whichever engine happened to
-    be up at boot. LangGraph calls this on each LLM step, and `current_provider`
-    was pinned for the whole turn by `hybrid_llm_session()` — so a turn can
-    never run on one engine under the other engine's prompt.
-    """
+    """Prepend the cloud agent system prompt to the turn messages."""
     return [SystemMessage(content=customer_prompt_for(current_provider.get()))] + state["messages"]
 
 
-def customer_temperature_for(info: ProviderInfo | None) -> float:
-    """Sampling temperature for the engine serving this turn (SPEC-081).
-
-    The two engines do not tolerate the same heat. At 0.7 the self-hosted Qwen
-    answers a bare offer with improvised prose instead of calling
-    `evaluate_offer` — measured 0/3 at 0.7 against 3/3 at 0.3 on the live
-    tunnel, same prompt, same offer. Gemini keeps the warmer setting it was
-    tuned at.
-    """
-    return LOCAL_AGENT_TEMPERATURE if (info is not None and info.is_local) else CLOUD_AGENT_TEMPERATURE
+def customer_temperature_for(info: ProviderInfo | None = None) -> float:
+    """Sampling temperature for the cloud ILMU AI agent."""
+    return CLOUD_AGENT_TEMPERATURE
 
 
 def _select_customer_model(state, runtime):
-    """Resolve the model for THIS turn (SPEC-020 dynamic model).
-
-    LangGraph calls this on every LLM step, so the provider pinned by
-    `hybrid_llm_session()` is honoured without recompiling the graph. Kept
-    synchronous on purpose: with a provider already pinned it never probes, so
-    it cannot block the event loop, and a sync callable works under both
-    `.ainvoke()` and `.invoke()`.
-    """
+    """Resolve the cloud ILMU AI model for this turn."""
     temperature = customer_temperature_for(current_provider.get())
     return get_chat_model(temperature=temperature).bind_tools(customer_tools)
 
 
 def _get_customer_agent():
-    """The compiled supervisor graph.
-
-    Cached because compiling a LangGraph react agent is expensive; neither the
-    model nor the prompt is cached with it — `_select_customer_model` and
-    `_select_customer_prompt` re-resolve per turn, so the process is never
-    frozen to whichever provider happened to be up at boot.
-    """
+    """The compiled supervisor graph."""
     global _customer_agent
     if _customer_agent is not None:
         return _customer_agent
@@ -319,95 +253,6 @@ def _get_customer_agent():
     # Allow the main agent up to 15 steps to do complex negotiation/tool chaining
     _customer_agent = agent_graph.with_config({"recursion_limit": 15})
     return _customer_agent
-
-
-# --- Local decide-then-speak turn (SPEC-091) --------------------------------
-#
-# The ReAct loop above works on Gemini and does not work on the self-hosted
-# Qwen: measured against the live tunnel, tool calls go 3/3 with an empty window
-# and 0/3 once the window holds a single prior assistant reply, with the prompt
-# byte-identical across both. What the model needs is not a better prompt but a
-# context that looks like the job — so a local turn runs two narrow passes
-# instead of one wide loop. See `agent/decide.py` and `agent/speak.py`.
-
-_TOOLS_BY_NAME = {t.name: t for t in customer_tools}
-
-
-def uses_decide_then_speak(info: ProviderInfo | None) -> bool:
-    """Whether this turn runs the two-pass local path.
-
-    Keyed off the provider `hybrid_llm_session()` already pinned, exactly as the
-    prompt and temperature are (SPEC-081), so a turn can never be routed by one
-    architecture and spoken under the other. Unpinned — scripts, evals,
-    standalone tool calls — keeps the ReAct agent it has always used.
-    """
-    return info is not None and info.is_local
-
-
-async def execute_decision(decision: TurnDecision) -> str:
-    """Run the tool the decider chose, through the tool object itself.
-
-    Dispatch goes via the bound `customer_tools` registry rather than a lookup
-    by attribute, so argument validation, the ContextVar scoping in
-    `agent/context.py` and every domain guardrail apply exactly as they do on
-    the cloud path.
-    """
-    tool_obj = _TOOLS_BY_NAME[decision.tool]
-    return await tool_obj.ainvoke(decision.args or {})
-
-
-async def run_decision(decision: TurnDecision) -> str | None:
-    """The tool result for this turn, or None when there isn't one.
-
-    None is a first-class outcome, not an error: the turn may legitimately need
-    no tool, the decider may have named one that does not exist, or the tool may
-    have failed. In all three the speaker still answers — a buyer waiting on a
-    dropped turn is worse than a buyer answered without a tool result, and the
-    speaker has no numbers of its own to invent with.
-    """
-    if not decision.calls_a_tool:
-        return None
-
-    if decision.tool not in _TOOLS_BY_NAME:
-        logger.warning(f"Decider named an unknown tool `{decision.tool}` — answering without it.")
-        return None
-
-    try:
-        return await execute_decision(decision)
-    except Exception as e:  # noqa: BLE001 — a dead tool must not drop the turn
-        logger.warning(f"Tool `{decision.tool}` failed during a local turn: {e}")
-        return None
-
-
-def _decider_brief(user_id: str, message: str, item_id: str | None, history: list[dict] | None = None):
-    """The decider's brief for this turn, with the listing it is negotiating over."""
-    item = get_item_details_for_context(item_id) if item_id else None
-    return build_brief(user_id=user_id, item_id=item_id, message=message, item=item, history=history)
-
-
-def _speaker_messages(
-    brief,
-    decision: TurnDecision,
-    tool_result: str | None,
-    history: list[dict],
-    language: str | None,
-) -> list:
-    """Assemble the speaker's turn, including the reply it must not repeat."""
-    previous = next(
-        (row.get("content") for row in reversed(history or []) if row.get("role") != "human"),
-        None,
-    )
-    target_lang = (language or get_user_language() or "en").lower().strip()
-    directive = LANGUAGE_DIRECTIVES.get(target_lang, LANGUAGE_DIRECTIVES["en"])
-
-    return build_speaker_messages(
-        brief_text=brief.as_text(),
-        tool_name=decision.tool,
-        tool_result=tool_result,
-        previous_reply=previous,
-        history_digest=history_digest(history),
-        language_directive=directive,
-    )
 
 
 def get_item_details_for_context(item_id: str) -> dict:
@@ -637,45 +482,6 @@ Buyer: {message}"""
     return messages
 
 
-async def _local_decide(user_id, message, item_id, history):
-    """Route this turn, then run whatever it routed to.
-
-    Returns `(brief, decision, tool_result)`. The brief is built off the thread
-    because it reads the listing and the standing price from Supabase/Redis.
-    """
-    brief = await asyncio.to_thread(_decider_brief, user_id, message, item_id, history)
-    decision = await decide_turn(brief)
-    tool_result = await run_decision(decision)
-    return brief, decision, tool_result
-
-
-def _local_trace(decision: TurnDecision, tool_result: str | None) -> list[dict]:
-    """The SPEC-087 trace for a local turn.
-
-    A decision that ran nothing stores nothing: replaying a tool call with no
-    result is rejected by every provider, and inventing one would put a tool
-    result in the transcript that no tool produced.
-    """
-    if not decision.calls_a_tool or tool_result is None:
-        return []
-    return [
-        {
-            "name": decision.tool,
-            "args": decision.args or {},
-            "id": f"local_{uuid.uuid4().hex[:8]}",
-            "result": _truncate_tool_result(tool_result),
-        }
-    ]
-
-
-async def _run_local_turn(user_id, message, item_id, language, history):
-    """decide -> execute -> speak, awaited whole. Returns `(reply, trace)`."""
-    brief, decision, tool_result = await _local_decide(user_id, message, item_id, history)
-    messages = _speaker_messages(brief, decision, tool_result, history, language)
-    reply = await speaker_model().ainvoke(messages)
-    return _extract_text_from_content(reply.content), _local_trace(decision, tool_result)
-
-
 async def chat(
     user_id: str,
     message: str,
@@ -703,26 +509,15 @@ async def chat(
     # Save user message
     await asyncio.to_thread(conversation_memory.add_message, user_id, "human", message, item_id, source="human")
 
-    # --- CONTEXT INJECTION ---
-    # Set request-scoped context (ContextVars) in THIS task so the agent run and
-    # its tools see it. Async tasks inherit a copy of the current context, so this
-    # is isolated per request and safe under concurrency.
     set_context(user_id=user_id, item_id=item_id, language=language)
 
-    # Invoke Customer Agent (async — frees the loop while the LLM works).
-    # The hybrid session pins this turn to one provider (self-hosted M5 if its
-    # lease is free, Gemini otherwise) and releases the lease on the way out.
     logger.info(f"Customer Agent processing message for user {user_id} (lang={language or 'en'})...")
-    async with hybrid_llm_session() as provider:
+    async with llm_session() as provider:
         logger.info(f"Turn served by {provider.provider} ({provider.model})")
-
-        if uses_decide_then_speak(provider):
-            agent_response, trace = await _run_local_turn(user_id, message, item_id, language, history)
-        else:
-            messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history)
-            result = await _get_customer_agent().ainvoke({"messages": messages})
-            agent_response = _extract_text_from_content(result["messages"][-1].content)
-            trace = extract_tool_trace(result.get("messages"))
+        messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history)
+        result = await _get_customer_agent().ainvoke({"messages": messages})
+        agent_response = _extract_text_from_content(result["messages"][-1].content)
+        trace = extract_tool_trace(result.get("messages"))
 
     # SPEC-088: a payment URL leaves here only if this server issued it.
     agent_response = sanitize_payment_links(agent_response, user_id, item_id)
@@ -841,47 +636,10 @@ async def chat_stream(
     streamed_calls: dict[str, dict] = {}
     streamed_results: dict[str, str] = {}
 
-    # The lease is held for the whole generator body and released in the context
-    # manager's `finally` — including when the buyer disconnects mid-stream and
-    # the generator is closed, which frees the laptop for the next turn at once.
-    async with hybrid_llm_session() as provider:
+    async with llm_session() as provider:
         # Announce the engine before the first token so the UI can show its
-        # hardware attribution chip while the answer is still generating.
+        # attribution chip while the answer is still generating.
         yield {"provider": provider.as_metadata()}
-
-        if uses_decide_then_speak(provider):
-            # SPEC-091. Two narrow passes instead of one wide ReAct loop: the
-            # decider routes the turn with no persona in its window, then the
-            # speaker renders the result with no tools bound.
-            brief, decision, tool_result = await _local_decide(user_id, message, item_id, history)
-            if decision.calls_a_tool:
-                yield {"status": tool_status_text(decision.tool)}
-            for call in _local_trace(decision, tool_result):
-                streamed_calls[call["id"]] = {"name": call["name"], "args": json.dumps(call["args"])}
-                streamed_results[call["id"]] = call["result"]
-
-            speaker_messages = _speaker_messages(brief, decision, tool_result, history, language)
-            async for chunk in speaker_model().astream(speaker_messages):
-                text = _extract_text_from_content(getattr(chunk, "content", ""))
-                if not text:
-                    continue
-                # SPEC-088, same contract as the cloud path: hold everything
-                # from an unclosed `[` until the link can be judged.
-                link_buffer += text
-                safe, link_buffer = split_safe_prefix(link_buffer)
-                if safe:
-                    safe = sanitize_payment_links(safe, user_id, item_id)
-                    collected.append(safe)
-                    yield safe
-            trailing = link_buffer
-            link_buffer = ""
-            if trailing:
-                tail = sanitize_payment_links(trailing, user_id, item_id)
-                if tail:
-                    collected.append(tail)
-                    yield tail
-            await _persist_stream(user_id, item_id, collected, streamed_calls, streamed_results)
-            return
 
         messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history)
         async for chunk, _metadata in _get_customer_agent().astream({"messages": messages}, stream_mode="messages"):

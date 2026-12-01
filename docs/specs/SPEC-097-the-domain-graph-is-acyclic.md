@@ -3,7 +3,6 @@ id: SPEC-097
 title: An Actual Modular Monolith — Acyclic Domains, One Composition Root
 status: complete
 priority: high
-created: 2026-09-20
 tags: [backend, architecture, modular-monolith, boundaries, domain-events]
 assigned: agent
 ---

@@ -3,7 +3,6 @@ id: SPEC-060
 title: Agent Turn Survives the Buyer Closing the Tab
 status: complete
 priority: high
-created: 2026-09-10
 tags: [chat, agent, reliability, notifications]
 assigned: agent
 ---

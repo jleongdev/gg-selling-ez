@@ -3,7 +3,6 @@ id: SPEC-015
 title: Industry-Standard Sentry Telemetry and Mobile Chat Layout Spacing
 status: complete
 priority: high
-created: 2026-09-05
 tags: [frontend, backend, sentry, telemetry, chat, mobile, ui]
 assigned: agent
 ---

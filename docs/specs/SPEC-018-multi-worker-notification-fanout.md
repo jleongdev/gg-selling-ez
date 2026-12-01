@@ -3,7 +3,6 @@ id: SPEC-018
 title: Multi-Worker Notification Fan-out and SSE Concurrency Hardening
 status: complete
 priority: high
-created: 2026-09-05
 tags: [backend, notifications, sse, redis, concurrency, scalability]
 assigned: agent
 ---

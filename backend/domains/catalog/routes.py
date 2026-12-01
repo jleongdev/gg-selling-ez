@@ -12,7 +12,7 @@ from domains.catalog.items import (
     image_urls,
     resolve_image_path,
 )
-from domains.identity import get_optional_user_id
+from domains.identity import SellerService, get_optional_user_id
 
 # Public items API — READ ONLY.
 # All writes (create/update/delete, image management) live under the admin router
@@ -40,6 +40,22 @@ def _to_public(row: dict) -> dict:
     if "image_path" in out:
         out["image_path"] = resolve_image_path(out["image_path"])
     out["images"] = json.dumps(image_urls(row.get("image_path")))
+
+    seller_tid = row.get("seller_telegram_id")
+    if seller_tid:
+        try:
+            seller = SellerService.get_seller_public_info(seller_tid)
+            if seller:
+                if seller.get("display_name"):
+                    out["seller_display_name"] = seller["display_name"]
+                if seller.get("username"):
+                    out["seller_username"] = seller["username"]
+                if seller.get("phone"):
+                    out["seller_phone"] = seller["phone"]
+        except Exception as e:
+            from core.logger import logger
+
+            logger.debug(f"Could not resolve public seller info for {seller_tid}: {e}")
     return out
 
 

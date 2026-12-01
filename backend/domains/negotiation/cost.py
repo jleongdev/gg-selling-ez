@@ -45,24 +45,12 @@ def _usd(input_per_mtok: float, output_per_mtok: float, note: str = "") -> Model
     )
 
 
-# VERIFY BEFORE QUOTING. Only `gemini-3.8-flash` is a model id this codebase
-# actually uses (agent/llm_factory.DEFAULT_GEMINI_MODEL). The other two rows were
-# added so the eval harness has something to compare against, and BOTH their ids
-# and their rates need checking against Google's pricing page before any decision
-# rests on them — an id that does not exist will simply fail at call time, but a
-# wrong RATE will quietly produce a confident, wrong comparison.
+# ILMU AI model pricing table (per million tokens, converted to RM).
 MODEL_PRICING: dict[str, ModelPrice] = {
-    # Cloud overflow. Output is several times input on every provider, which is
-    # why they are priced separately: a blended rate would rank a terse model
-    # and a verbose one the same way.
-    "gemini-3.8-flash": _usd(0.30, 2.50, "cloud overflow default"),
-    "gemini-3.8-flash-lite": _usd(0.10, 0.40, "UNVERIFIED id + rate — check before relying on it"),
-    "gemini-3.8-pro": _usd(1.25, 10.00, "UNVERIFIED id + rate — check before relying on it"),
-    # Self-hosted. Zero MARGINAL cost per token: the laptop's electricity is a
-    # fixed background cost, not a charge that scales with tokens, and pricing
-    # it per token would make the hybrid router (SPEC-020) look worse than it is
-    # for exactly the traffic it was built to absorb.
-    "mlx-community/Qwen3.6-35B-A3B-4bit": ModelPrice(0.0, 0.0, "self-hosted M5 — no per-token cost"),
+    "ilmu-v3.1": _usd(0.30, 1.20, "ILMU AI cloud default"),
+    "ilmu-vision-v1.3": _usd(0.30, 1.20, "ILMU AI vision model"),
+    "ilmu-mini-v3.3": _usd(0.10, 0.40, "ILMU AI lightweight model"),
+    "ilmu-glm-5.3": _usd(0.50, 2.00, "ILMU AI reasoning model"),
 }
 
 

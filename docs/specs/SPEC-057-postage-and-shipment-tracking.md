@@ -3,7 +3,6 @@ id: SPEC-057
 title: Postage & Shipment Tracking - Admin Upload, Buyer Notification, Agent Awareness
 status: complete
 priority: high
-created: 2026-09-09
 tags: [orders, shipping, email, agent, admin]
 assigned: agent
 ---

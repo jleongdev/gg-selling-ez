@@ -2,7 +2,6 @@
 id: SPEC-009
 title: "Real-Time SSE Notifications, Purchase Email Receipts & Post-Purchase UX"
 status: complete
-created: "2026-09-04"
 tags: ["notifications", "email", "sse", "payment", "ux", "ci-cd"]
 ---
 

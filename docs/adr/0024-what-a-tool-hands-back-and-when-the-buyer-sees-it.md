@@ -1,7 +1,6 @@
 # ADR-0024: What a Tool Hands Back, and When the Buyer Sees It
 
 - Status: Accepted
-- Date: 2026-09-16
 
 ## Context
 

@@ -3,7 +3,6 @@ id: SPEC-070
 title: A Broadcast That Lands Mid-Turn Duplicates The Whole Reply
 status: complete
 priority: high
-created: 2026-09-11
 tags: [chat, frontend, agent, realtime]
 assigned: agent
 ---

@@ -15,7 +15,6 @@ _EXPORTS = {
     "chat": ("domains.negotiation.bot", "chat"),
     "chat_stream": ("domains.negotiation.bot", "chat_stream"),
     "get_chat_model": ("domains.negotiation.llm_factory", "get_chat_model"),
-    "is_local_llm_available": ("domains.negotiation.llm_factory", "is_local_llm_available"),
     # Listing-authoring aids the catalogue console uses (SPEC-037).
     "analyze_listing": ("domains.negotiation.tools.listing_pipeline", "analyze_listing"),
     "image_analyzer": ("domains.negotiation.tools.image_analyzer", "image_analyzer"),

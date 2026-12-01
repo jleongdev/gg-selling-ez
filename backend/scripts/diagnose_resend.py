@@ -22,7 +22,7 @@ Nothing here sends an email or changes any Resend state.
 import os
 import sys
 
-import httpx
+import httpx2
 
 RESEND_API = "https://api.resend.com"
 
@@ -64,7 +64,7 @@ def main() -> int:
 
     print("\n=== domains (GET /domains) ===")
     try:
-        r = httpx.get(f"{RESEND_API}/domains", headers=headers, timeout=15)
+        r = httpx2.get(f"{RESEND_API}/domains", headers=headers, timeout=15)
         r.raise_for_status()
         domains = r.json().get("data", [])
         if not domains:
@@ -80,7 +80,7 @@ def main() -> int:
 
     print("\n=== recent emails (GET /emails) ===")
     try:
-        r = httpx.get(f"{RESEND_API}/emails", headers=headers, timeout=15)
+        r = httpx2.get(f"{RESEND_API}/emails", headers=headers, timeout=15)
         if r.status_code == 404:
             print("  (endpoint not available on this account/plan — check the Resend dashboard's Logs tab)")
         else:
@@ -95,7 +95,7 @@ def main() -> int:
 
     print("\nDone. If a domain shows status != 'verified', that is almost")
     print("certainly why receipts aren't arriving — verify it in the Resend")
-    print("dashboard and set RESEND_FORWARD_FROM to 'Nego-Lah <receipts@negolah.my>'.")
+    print("dashboard and set RESEND_FORWARD_FROM to 'gg-selling-ez <receipts@negolah.my>'.")
     return 0
 
 

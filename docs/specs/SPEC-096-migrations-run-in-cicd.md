@@ -3,7 +3,6 @@ id: SPEC-096
 title: Supabase Migrations Run in CI/CD, Not From a Laptop
 status: complete
 priority: high
-created: 2026-09-18
 tags: [ci-cd, database, migrations, supabase, deployment]
 assigned: agent
 ---

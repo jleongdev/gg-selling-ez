@@ -1,9 +1,10 @@
 [tools]
 uv = "latest"
 bun = "latest"
+node = "lts"
 infisical = "latest"
 lefthook = "latest"
-vale = "3.24.0"
+supabase = "latest"
 
 [env]
 _.python.venv = { path = "backend/.venv", create = true }
@@ -12,15 +13,67 @@ _.python.venv = { path = "backend/.venv", create = true }
 description = "Start FastAPI backend server with Infisical secrets"
 dir = "backend"
 run = "infisical run --env=dev --path=/Backend -- uv run uvicorn main:app --host 127.0.0.1 --port 8000 --reload --timeout-graceful-shutdown 5 || { echo 'Infisical login expired — run: infisical login'; exit 1; }"
+run_windows = '''
+powershell -NoProfile -Command "infisical run --env=dev --path=/Backend -- uv run uvicorn main:app --host 127.0.0.1 --port 8000 --reload --timeout-graceful-shutdown 5; if ($LASTEXITCODE -ne 0) { Write-Host 'Infisical login expired — run: infisical login' -ForegroundColor Yellow; exit 1 }"
+'''
 
 [tasks."dev:frontend"]
-description = "Start Nuxt frontend dev server with Infisical secrets"
+description = "Start frontend dev server with Infisical secrets"
 dir = "frontend"
-run = "infisical run --env=dev --path=/Frontend -- bun dev || { echo 'Infisical login expired — run: infisical login'; exit 1; }"
+run = '''
+if [ ! -f package.json ]; then
+  echo "ℹ️  Frontend not scaffolded yet (no frontend/package.json) — skipping dev:frontend"
+  exit 0
+fi
+infisical run --env=dev --path=/Frontend -- bun dev || { echo 'Infisical login expired — run: infisical login'; exit 1; }
+'''
+run_windows = '''
+powershell -NoProfile -Command "if (-not (Test-Path 'package.json')) { Write-Host 'Frontend not scaffolded yet (no frontend/package.json) — skipping dev:frontend' -ForegroundColor Cyan; exit 0 }; infisical run --env=dev --path=/Frontend -- bun dev; if ($LASTEXITCODE -ne 0) { Write-Host 'Infisical login expired — run: infisical login' -ForegroundColor Yellow; exit 1 }"
+'''
 
 [tasks."dev:redis"]
-description = "Start local Redis if not running"
-run = "redis-cli ping >/dev/null 2>&1 || redis-server --daemonize yes"
+description = "Start local Redis if not running (native redis-server or Docker fallback)"
+run = '''
+if command -v redis-cli >/dev/null 2>&1 && redis-cli ping >/dev/null 2>&1; then
+  exit 0
+fi
+if command -v redis-server >/dev/null 2>&1; then
+  redis-server --daemonize yes
+  exit 0
+fi
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  if [ -n "$(docker ps -q --filter name=^gg-selling-ez-redis$)" ]; then exit 0; fi
+  echo "🔴 Starting Redis in Docker (localhost:6379)"
+  if [ -n "$(docker ps -aq --filter name=^gg-selling-ez-redis$)" ]; then
+    exec docker start gg-selling-ez-redis
+  fi
+  exec docker run -d --name gg-selling-ez-redis --restart unless-stopped -p 6379:6379 redis:7-alpine
+fi
+echo "⚠️  Redis not running and neither redis-server nor Docker is available"
+exit 1
+'''
+run_windows = '''
+powershell -NoProfile -Command "
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+  Write-Host 'Docker not found — install Docker Desktop (run scripts/setup.ps1) to run Redis locally.' -ForegroundColor Yellow
+  exit 1
+}
+docker info *> $null
+if ($LASTEXITCODE -ne 0) {
+  Write-Host 'Docker daemon not running — start Docker Desktop and retry.' -ForegroundColor Yellow
+  exit 1
+}
+$running = docker ps -q --filter 'name=^gg-selling-ez-redis$'
+if ($running) { exit 0 }
+Write-Host 'Starting Redis in Docker (localhost:6379)...' -ForegroundColor Cyan
+$exists = docker ps -aq --filter 'name=^gg-selling-ez-redis$'
+if ($exists) {
+  docker start gg-selling-ez-redis | Out-Null
+} else {
+  docker run -d --name gg-selling-ez-redis --restart unless-stopped -p 6379:6379 redis:7-alpine | Out-Null
+}
+"
+'''
 
 # SPEC-074: dev email goes to Mailpit over SMTP (localhost:1025) instead of the
 # real Resend API — catch-all, instant, readable at http://localhost:8025.
@@ -38,12 +91,34 @@ if ! docker info >/dev/null 2>&1; then
 fi
 # NB: avoid docker's `--format` Go templates here — mise treats braces in task
 # scripts as its own template syntax, so container checks use filters instead.
-if [ -n "$(docker ps -q --filter name=^nego-lah-mailpit$)" ]; then exit 0; fi
+if [ -n "$(docker ps -q --filter name=^gg-selling-ez-mailpit$)" ]; then exit 0; fi
 echo "📮 Mailpit up: SMTP localhost:1025 · web UI http://localhost:8025"
-if [ -n "$(docker ps -aq --filter name=^nego-lah-mailpit$)" ]; then
-  exec docker start nego-lah-mailpit
+if [ -n "$(docker ps -aq --filter name=^gg-selling-ez-mailpit$)" ]; then
+  exec docker start gg-selling-ez-mailpit
 fi
-exec docker run -d --name nego-lah-mailpit --restart unless-stopped -p 1025:1025 -p 8025:8025 axllent/mailpit:latest
+exec docker run -d --name gg-selling-ez-mailpit --restart unless-stopped -p 1025:1025 -p 8025:8025 axllent/mailpit:latest
+'''
+run_windows = '''
+powershell -NoProfile -Command "
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+  Write-Host 'Docker not found — skipping Mailpit.' -ForegroundColor Yellow
+  exit 0
+}
+docker info *> $null
+if ($LASTEXITCODE -ne 0) {
+  Write-Host 'Docker daemon not running — skipping Mailpit (SMTP sends will fail until Docker Desktop starts).' -ForegroundColor Yellow
+  exit 0
+}
+$running = docker ps -q --filter 'name=^gg-selling-ez-mailpit$'
+if ($running) { exit 0 }
+Write-Host 'Mailpit up: SMTP localhost:1025 | web UI http://localhost:8025' -ForegroundColor Cyan
+$exists = docker ps -aq --filter 'name=^gg-selling-ez-mailpit$'
+if ($exists) {
+  docker start gg-selling-ez-mailpit | Out-Null
+} else {
+  docker run -d --name gg-selling-ez-mailpit --restart unless-stopped -p 1025:1025 -p 8025:8025 axllent/mailpit:latest | Out-Null
+}
+"
 '''
 
 [tasks."dev:all"]
@@ -144,27 +219,9 @@ dir = "backend"
 run = "uv run python scripts/validate_migrations.py"
 
 [tasks."docs:openapi"]
-description = "SPEC-102: re-export docs/api/openapi.json from the FastAPI app"
+description = "Re-export docs/api/openapi.json from the FastAPI app"
 dir = "backend"
 run = "uv run python -m scripts.docs_tools openapi"
-
-[tasks."docs:lint"]
-description = "SPEC-102: Markdown lint for the living docs (same version as CI)"
-run = "bunx markdownlint-cli2@0.23.3"
-
-[tasks."docs:prose"]
-description = "SPEC-102: Vale prose lint for the living docs (style in .vale/styles/NegoLah)"
-run = "vale README.md SECURITY.md CONTRIBUTING.md docs/README.md docs/architecture docs/api/README.md docs/data docs/repo docs/workers docs/flows docs/ci-cd docs/security docs/how-to docs/tutorials docs/adr/README.md docs/adr/TEMPLATE.md docs/specs/README.md docs/specs/TEMPLATE.md"
-
-[tasks."docs:stale"]
-description = "SPEC-102: list living docs older than the code they describe (advisory)"
-dir = "backend"
-run = "uv run python -m scripts.docs_tools stale"
-
-[tasks."docs:index"]
-description = "SPEC-102: regenerate the spec and ADR index tables"
-dir = "backend"
-run = "uv run python -m scripts.docs_tools index"
 
 # SPEC-074 Phase 2: the dev variant of this task was retired — dev no longer
 # carries RESEND_API_KEY (mail goes to Mailpit), so there is nothing for the
@@ -190,7 +247,7 @@ depends = ["cdn:sync:staging", "cdn:sync:prod"]
 
 # SPEC-045: the demo walkthrough video is served from a zero-egress Cloudflare R2
 # bucket (media.negolah.my), NOT Supabase Storage. Release files live outside the
-# repo at ~/Desktop/nego-lah-media/dist (override with MEDIA_SOURCE_DIR). Auth is
+# repo at ~/Desktop/gg-selling-ez-media/dist (override with MEDIA_SOURCE_DIR). Auth is
 # your local `wrangler login` — no token or Infisical secret. Rare manual op.
 [tasks."media:sync"]
 description = "Upload the optimized demo media to Cloudflare R2 (needs `wrangler login`)"
@@ -210,7 +267,7 @@ dir = "video"
 run = "bun run stills"
 
 [tasks."video:render"]
-description = "Render intro.mp4 + intro.jpg into ~/Desktop/nego-lah-media/dist"
+description = "Render intro.mp4 + intro.jpg into ~/Desktop/gg-selling-ez-media/dist"
 dir = "video"
 run = "bun run render"
 

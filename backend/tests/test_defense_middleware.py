@@ -199,7 +199,7 @@ def test_admin_items_upload_gets_larger_default_limit():
 
 
 def _chunks(total_bytes: int, chunk: int = 64 * 1024):
-    """A body httpx will send with Transfer-Encoding: chunked (no Content-Length)."""
+    """A body httpx2 will send with Transfer-Encoding: chunked (no Content-Length)."""
     sent = 0
     while sent < total_bytes:
         n = min(chunk, total_bytes - sent)

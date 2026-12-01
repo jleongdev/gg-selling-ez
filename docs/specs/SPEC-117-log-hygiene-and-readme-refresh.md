@@ -3,7 +3,6 @@ id: SPEC-117
 title: Production Log Hygiene, Tool Cleanup, and README Refresh
 status: complete
 priority: medium
-created: 2026-11-26
 tags: [logging, observability, dx, docs, cleanup]
 assigned: agent
 ---
@@ -18,7 +17,7 @@ mid-function imports in negotiation tools. Because production logging uses struc
 otherwise solid backend modules look like unreviewed prototype code.
 
 In parallel, `README.md` is refreshed to follow the `othneildrew/Best-README-Template` structure
-tailored specifically to Nego-Lah's architecture, benchmarks, and live deployment.
+tailored specifically to gg-selling-ez's architecture, benchmarks, and live deployment.
 
 # Acceptance Criteria
 
@@ -32,7 +31,7 @@ tailored specifically to Nego-Lah's architecture, benchmarks, and live deploymen
 - [x] `README.md` adopts the `Best-README-Template` layout (shields, centered header with logo,
       collapsible Table of Contents, About The Project with screenshot, Built With, Getting
       Started, Usage & Architecture Highlights, Agent Evals, Roadmap, Contributing, License,
-      Contact, Acknowledgments) tailored accurately to Nego-Lah.
+      Contact, Acknowledgments) tailored accurately to gg-selling-ez.
 - [x] All backend tests (including `test_domain_boundaries.py` and coverage >= 88%) and linters
       pass with no behavioral regressions.
 

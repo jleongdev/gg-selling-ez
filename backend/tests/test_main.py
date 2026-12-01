@@ -10,7 +10,7 @@ import importlib
 import json
 from unittest.mock import MagicMock
 
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 import main
 from main import app

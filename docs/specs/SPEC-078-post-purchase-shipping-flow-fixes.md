@@ -3,7 +3,6 @@ id: SPEC-078
 title: Post-Purchase Shipping Flow Fixes
 status: complete
 priority: high
-created: 2026-09-14
 tags: [agent, chat, sse, shipping, orders]
 assigned: agent
 ---

@@ -3,13 +3,12 @@ id: SPEC-103
 title: Dependabot Owns Dependency Updates
 status: complete
 priority: medium
-created: 2026-10-07
 tags: [ci, security, repo]
 assigned: agent
 ---
 
 # Context & Objectives
-The [2026-10-06 audit](../audits/2026-10-06-non-functional-audit.md) said "Renovate is configured,
+The  audit said "Renovate is configured,
 yet these versions are still behind." Nothing ran it: the only config was `frontend/renovate.json`,
 a Nuxt-template leftover in a directory Renovate never reads, written for pnpm, and the Renovate
 app was never installed. Dependabot had no config and its alerts were off. Nothing proposed an

@@ -1,6 +1,6 @@
 # Supabase project configuration.
 # Docs: https://supabase.com/docs/guides/cli/config
-project_id = "nego-lah"
+project_id = "gg-selling-ez"
 
 [api]
 enabled = true
@@ -69,15 +69,15 @@ enable_confirmations = true
 # get logged in the clear by mail servers, and a preview-and-never-open hurts
 # sender reputation. The code is in the email body + preheader (visible in the
 # inbox preview), so mobile users still get it at a glance.
-subject = "Your Nego-lah verification code"
+subject = "Your gg-selling-ez verification code"
 content_path = "./supabase/templates/magic_link.html"
 
 [auth.email.template.recovery]
-subject = "Reset your Nego-lah password"
+subject = "Reset your gg-selling-ez password"
 content_path = "./supabase/templates/recovery.html"
 
 [auth.email.template.confirmation]
-subject = "Confirm your Nego-lah account"
+subject = "Confirm your gg-selling-ez account"
 content_path = "./supabase/templates/confirmation.html"
 
 [analytics]

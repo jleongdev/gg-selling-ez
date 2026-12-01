@@ -3,12 +3,11 @@ id: SPEC-043
 title: Capacity Hardening Under Concurrent Negotiation Load
 status: complete
 priority: high
-created: 2026-09-07
 tags: [backend, frontend, performance, capacity, concurrency, database, llm, ux, accessibility]
 assigned: agent
 ---
 
-> **Closed 2026-10-07.** Every code criterion is met. The two measurements on the production host
+> **Closed .** Every code criterion is met. The two measurements on the production host
 > (worker-count latency, Redis under CPU load) are deferred, not done: the settings they would
 > confirm are reasoned defaults.
 
@@ -89,7 +88,7 @@ fourth is about how Redis is called, not where it runs.
       snapshot and is **not** dropped.
 - [x] Migration applied to production (`scripts/run_migrations.py` is run by
       hand, not by CI — this is the one step that still needs a human).
-      *(2026-10-07: CI has applied pending migrations since SPEC-096, and the later
+      *(: CI has applied pending migrations since SPEC-096, and the later
       `20260920000000_retire_conversations_to_archive.sql` — which moves the old table
       away after `verify_conversations_retirement.py` confirmed every history is in
       `messages` — ran in production. `messages` cannot be absent.)*

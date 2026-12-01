@@ -3,7 +3,6 @@ id: SPEC-007
 title: Admin OTP Email Delivery & Branded HTML Templates
 status: complete
 priority: high
-created: 2026-09-04
 tags: [auth, admin, email, supabase]
 assigned: agent
 ---
@@ -14,7 +13,7 @@ Supabase log inspection revealed the root cause: custom SMTP is routed through R
 Furthermore, Supabase's default email template does not render an OTP code box (`{{ .Token }}`) or branded HTML markup.
 
 This spec establishes:
-1. Production-ready, responsive, brand-aligned HTML email templates for Nego-lah (`magic_link.html`, `recovery.html`, `confirmation.html`).
+1. Production-ready, responsive, brand-aligned HTML email templates for gg-selling-ez (`magic_link.html`, `recovery.html`, `confirmation.html`).
 2. Supabase CLI configuration linking these templates via `supabase/config.toml`.
 3. Clear guidance for Supabase Dashboard and Resend domain configuration.
 4. Resilient backend OTP delivery fallback in `backend/admin_session.py` via `admin_supabase.auth.admin.generate_link()` and direct Resend API dispatch.
@@ -36,7 +35,7 @@ This spec establishes:
   - Payload: `{ "from": from_addr, "to": email, "subject": "...", "html": html_content }`
   - Fallback sender: If sending via `relay@negolah.my` fails with 403/550 unverified domain or during dev, fallback to `onboarding@resend.dev` for account owner delivery.
 
-> **Verified 2026-10-07.** Templates exist in `supabase/templates/` and are wired in `supabase/config.toml`; the fallback now lives in `backend/domains/identity/admin_session.py` (moved by SPEC-092) and is covered by `tests/test_admin_session.py`.
+> **Verified .** Templates exist in `supabase/templates/` and are wired in `supabase/config.toml`; the fallback now lives in `backend/domains/identity/admin_session.py` (moved by SPEC-092) and is covered by `tests/test_admin_session.py`.
 
 # Test-Driven Development (TDD) Scenarios
 - [x] **Scenario 1:** `password_then_send_otp` succeeds normally when `sign_in_with_otp` succeeds.

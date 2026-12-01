@@ -75,29 +75,27 @@ def render_spec_index() -> str:
 
 
 def adr_metadata(path: Path) -> dict[str, str]:
-    """Title, status and date from an ADR's opening block.
+    """Title and status from an ADR's opening block.
 
     Every ADR starts the same way (see `docs/adr/TEMPLATE.md`):
 
         # ADR-0030: The domain graph is acyclic
 
         - Status: Accepted
-        - Date: 2026-09-20
     """
     head = path.read_text().split("\n## ", 1)[0]
     title = re.search(r"^# ADR-\d{4}: (.+)$", head, re.M)
     status = re.search(r"^- Status: (.+)$", head, re.M)
-    date = re.search(r"^- Date: (.+)$", head, re.M)
-    if not (title and status and date):
-        raise ValueError(f"{path.name}: needs '# ADR-NNNN: Title', '- Status:' and '- Date:' before the first section")
-    return {"title": title.group(1).strip(), "status": status.group(1).strip(), "date": date.group(1).strip()}
+    if not (title and status):
+        raise ValueError(f"{path.name}: needs '# ADR-NNNN: Title' and '- Status:' before the first section")
+    return {"title": title.group(1).strip(), "status": status.group(1).strip()}
 
 
 def render_adr_index() -> str:
-    rows = ["| ADR | Title | Status | Date |", "|-----|-------|--------|------|"]
+    rows = ["| ADR | Title | Status |", "|-----|-------|--------|"]
     for path in sorted(ADR_DIR.glob("[0-9][0-9][0-9][0-9]-*.md")):
         meta = adr_metadata(path)
-        rows.append(f"| [{path.name[:4]}]({path.name}) | {_cell(meta['title'])} | {meta['status']} | {meta['date']} |")
+        rows.append(f"| [{path.name[:4]}]({path.name}) | {_cell(meta['title'])} | {meta['status']} |")
     return "\n".join(rows) + "\n"
 
 
@@ -120,7 +118,7 @@ def write_indexes() -> None:
 
 # Each living doc, and the code whose change should make someone re-read it.
 LIVING_DOCS: dict[str, list[str]] = {
-    "docs/architecture/README.md": ["backend/main.py", "backend/core/bus.py", "docker-compose.yml"],
+    "docs/architecture/README.md": ["backend/main.py", "backend/core/bus.py", "compose.yml"],
     "docs/architecture/agent.md": [
         "backend/domains/negotiation/bot.py",
         "backend/domains/negotiation/llm_factory.py",

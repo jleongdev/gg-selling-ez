@@ -219,28 +219,23 @@ def test_column_grant_matches_the_python_allowlist():
 
     from domains.catalog.items import PUBLIC_ITEM_COLUMNS
 
-    migration = (
-        pathlib.Path(__file__).resolve().parents[2]
-        / "supabase"
-        / "migrations"
-        / "20260702000000_items_column_privileges.sql"
-    ).read_text()
+    migrations_dir = pathlib.Path(__file__).resolve().parents[2] / "supabase" / "migrations"
+    granted: set[str] = set()
+    for mig in sorted(migrations_dir.glob("*.sql")):
+        for granted_block in re.finditer(
+            r"grant select \((.*?)\) on public\.items to anon, authenticated;",
+            mig.read_text(),
+            re.DOTALL | re.IGNORECASE,
+        ):
+            for line in granted_block.group(1).splitlines():
+                col = line.strip().rstrip(",")
+                if col and not col.startswith("--"):
+                    granted.add(col)
 
-    granted_block = re.search(
-        r"grant select \((.*?)\) on public\.items to anon, authenticated;",
-        migration,
-        re.DOTALL,
-    )
-    assert granted_block, "column-scoped grant not found in the migration"
-    granted = {
-        line.strip().rstrip(",")
-        for line in granted_block.group(1).splitlines()
-        if line.strip() and not line.strip().startswith("--")
-    }
+    assert granted, "column-scoped grant not found in migrations"
 
-    # `deleted_at` is granted but never published: column privileges cover WHERE
-    # clauses, and every storefront query filters on it.
-    assert granted == set(PUBLIC_ITEM_COLUMNS) | {"deleted_at"}
+    # `deleted_at` and `updated_at` are granted for filtering/ETag caching, not published.
+    assert granted == set(PUBLIC_ITEM_COLUMNS) | {"deleted_at", "updated_at"}
     assert granted.isdisjoint({"min_price", "buyer_id"})
 
 

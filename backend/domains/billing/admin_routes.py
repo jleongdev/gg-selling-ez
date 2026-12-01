@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from core import bus
 from core.logger import logger
-from core.schemas import OrderStatusUpdate, OrderUpdate, ShipmentUpdate
+from core.schemas import OrderStatusUpdate, OrderUpdate, PayoutStatusUpdate, ShipmentUpdate
 from core.url import is_safe_http_url
 from domains.identity import IdentityService, verify_admin, write_audit
 
@@ -169,6 +169,31 @@ def update_order_status(order_id: str, request: OrderStatusUpdate, admin: dict =
         _notify_buyer_of_shipment({**(current or {}), **result.data[0]}, delivered=True)
 
     return {"message": f"Order status updated to {request.status}"}
+
+
+@router.patch("/orders/{order_id}/payout")
+def update_order_payout(
+    order_id: str,
+    request: PayoutStatusUpdate | None = None,
+    admin: dict = Depends(verify_admin),
+):
+    """Mark a consignment order payout to its Telegram seller as paid or pending."""
+    from core.connector import admin_supabase
+
+    target_status = (request.status if request else "paid").strip().lower()
+    if target_status not in ("paid", "pending"):
+        raise HTTPException(status_code=400, detail="Invalid payout status. Must be 'paid' or 'pending'.")
+
+    update_data = {
+        "seller_payout_status": target_status,
+        "seller_paid_at": datetime.now(UTC).isoformat() if target_status == "paid" else None,
+    }
+    result = admin_supabase.table("orders").update(update_data).eq("id", order_id).execute()
+    if not result.data:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    write_audit(admin.get("user_id"), admin.get("email"), f"order.payout:{target_status}", order_id, admin.get("ip"))
+    return result.data[0]
 
 
 @router.put("/orders/{order_id}/shipment")

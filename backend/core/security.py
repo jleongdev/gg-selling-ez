@@ -1,6 +1,6 @@
 import os
 
-import httpx
+import httpx2
 from fastapi import Header, HTTPException, Request
 
 from core.telemetry import logger
@@ -62,7 +62,7 @@ async def verify_turnstile(
             data["remoteip"] = ip
 
     try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
+        async with httpx2.AsyncClient(timeout=4.0) as client:
             res = await client.post("https://challenges.cloudflare.com/turnstile/v0/siteverify", data=data)
             outcome = res.json()
             if not outcome.get("success"):

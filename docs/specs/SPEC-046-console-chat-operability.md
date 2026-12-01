@@ -3,7 +3,6 @@ id: SPEC-046
 title: Console Chat Operability — AI-Status Sync, Filter, Sort, Search
 status: complete
 priority: high
-created: 2026-09-09
 tags: [frontend, backend, admin, chat, hitl]
 assigned: agent
 ---

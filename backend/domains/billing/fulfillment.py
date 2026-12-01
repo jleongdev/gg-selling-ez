@@ -85,7 +85,15 @@ def _refund(payment_intent: str, reason: str = "duplicate") -> bool:
         return False
 
 
-def _send_thank_you(user_id: str, item_name: str, amount: float):
+def _send_thank_you(
+    user_id: str,
+    item_name: str,
+    amount: float,
+    *,
+    item_id: str | None = None,
+    order_id: str | None = None,
+    seller_telegram_id: int | None = None,
+):
     """Post + broadcast the post-purchase shipping-info prompt (once). Plain text without markdown formatting."""
     thank_you_msg = f"""🎉 Payment Confirmed!
 
@@ -97,11 +105,19 @@ To complete your order, please provide your shipping details:
 3. Shipping Address
 
 Just reply with these details and I'll process your order right away!"""
-    # Billing does not know the buyer has a conversation. It states that the
-    # purchase completed; whoever owns chat decides what that means (SPEC-097).
-    # `emit` never raises — a chat outage must not fail a settled payment and
-    # have Stripe redeliver it.
-    bus.emit("purchase.fulfilled", user_id=user_id, message=thank_you_msg)
+    # Billing does not know the buyer has a conversation or Telegram seller alerts.
+    # It states that the purchase completed; subscribers decide what that means.
+    # `emit` never raises — a subscriber outage must not fail a settled payment.
+    bus.emit(
+        "purchase.fulfilled",
+        user_id=user_id,
+        message=thank_you_msg,
+        item_id=item_id,
+        order_id=order_id,
+        amount=amount,
+        item_name=item_name,
+        seller_telegram_id=seller_telegram_id,
+    )
     broadcast_to_chat(user_id, thank_you_msg, role="ai", source="ai")
 
 
@@ -181,7 +197,23 @@ def _finalize_won_sale(item_id, user_id, payment_intent, amount, item_name, buye
         if not _is_unique_violation(e):
             logger.warning(f"Could not record transaction: {e}")
 
-    _send_thank_you(user_id, item_name, amount)
+    seller_telegram_id = None
+    if item_id:
+        try:
+            from domains.catalog import CatalogService
+
+            seller_telegram_id = CatalogService.get_item_seller_telegram_id(item_id, supabase_client=admin_supabase)
+        except Exception as e:
+            logger.debug(f"Could not resolve seller_telegram_id for {item_id}: {e}")
+
+    _send_thank_you(
+        user_id,
+        item_name,
+        amount,
+        item_id=item_id,
+        order_id=order_id,
+        seller_telegram_id=seller_telegram_id,
+    )
 
     # Deliver receipt to buyer and alert to seller
     try:

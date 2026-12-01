@@ -3,7 +3,6 @@ id: SPEC-091
 title: Local Qwen Decide-Then-Speak Agent
 status: complete
 priority: high
-created: 2026-09-16
 tags: [agent, llm, prompting, negotiation, local-llm]
 assigned: agent
 ---

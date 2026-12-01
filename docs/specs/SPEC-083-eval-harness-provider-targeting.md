@@ -3,7 +3,6 @@ id: SPEC-083
 title: Eval Harness Provider Targeting
 status: complete
 priority: high
-created: 2026-09-15
 tags: [agent, evals, llm, tooling]
 assigned: agent
 ---

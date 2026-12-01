@@ -3,7 +3,6 @@ id: SPEC-056
 title: Pre-Launch Security Remediation - CSRF, Fail-Open IDOR, Account Takeover, Payment-Link Spoofing
 status: complete
 priority: high
-created: 2026-09-09
 tags: [security, csrf, authorization, account, agent, middleware]
 assigned: agent
 ---

@@ -3,13 +3,12 @@ id: SPEC-050
 title: Cloudflare Security Posture Hardening (HSTS, RFC 9116 Security.txt, SPF & DMARC Posture)
 status: complete
 priority: high
-created: 2026-09-09
 tags: [security, cloudflare, headers, dns, email, hsts]
 assigned: agent
 ---
 
 # Context & Objectives
-A security audit from Cloudflare Security Center detected several configuration weaknesses across `negolah.my`, subdomains (`llm`, `media`), Cloudflare Pages (`nego-lah.pages.dev`), and administrative settings:
+A security audit from Cloudflare Security Center detected several configuration weaknesses across `negolah.my`, subdomains (`llm`, `media`), Cloudflare Pages (`gg-selling-ez.pages.dev`), and administrative settings:
 1. **Missing HSTS:** No `Strict-Transport-Security` header in HTTPS responses from Cloudflare Pages or proxied services.
 2. **Missing Security.txt:** No RFC 9116 `/.well-known/security.txt` declaration for responsible vulnerability disclosure.
 3. **Incomplete Email Auth:** The apex domain has an active AWS SES inbound MX record, but lacks a corresponding apex TXT SPF record (Resend only configured `send.negolah.my`), and the DMARC TXT record lacks an aggregate reporting URI (`rua=`).
@@ -30,10 +29,10 @@ A security audit from Cloudflare Security Center detected several configuration 
   ```text
   Contact: mailto:terryong30@gmail.com
   Contact: mailto:support@negolah.my
-  Expires: 2027-09-09T00:00:00.000Z
+  Expires: T00:00:00.000Z
   Preferred-Languages: en, ms
   Canonical: https://negolah.my/.well-known/security.txt
-  Policy: https://github.com/terryong31/nego-lah/blob/main/SECURITY.md
+  Policy: https://github.com/terryong31/gg-selling-ez/blob/main/SECURITY.md
   ```
 - **`frontend/public/_headers`**:
   ```text

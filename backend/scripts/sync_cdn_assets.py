@@ -23,7 +23,7 @@ backend_dir = Path(__file__).resolve().parent.parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-import httpx
+import httpx2
 
 from core.media import media_store, media_url
 
@@ -71,7 +71,7 @@ def main():
             sys.exit(1)
 
     print("\n🔍 Verifying CDN endpoints...")
-    with httpx.Client(timeout=15.0) as client:
+    with httpx2.Client(timeout=15.0) as client:
         for asset in assets:
             url = media_url(asset["storage_path"])
             resp = client.get(url)

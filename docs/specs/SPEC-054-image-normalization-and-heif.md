@@ -3,7 +3,6 @@ id: SPEC-054
 title: Server-Side Image Normalization - Auto-Compression and HEIF Ingest
 status: complete
 priority: medium
-created: 2026-09-09
 tags: [uploads, media, performance, security]
 assigned: agent
 ---
