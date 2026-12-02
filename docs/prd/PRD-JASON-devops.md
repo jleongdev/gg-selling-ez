@@ -8,25 +8,27 @@
 
 ## 1. Objective
 
-Deploy EX's frontend and the FastAPI backend (with Jackson's Telegram webhook) on Vercel.
-Provision Cloudflare R2 storage, store R2 secrets in Infisical Cloud, and configure `.github/workflows/ci.yml` so live selling runs smoothly from Dec 5 to Dec 7.
+Deploy all **3 Vercel projects** (`frontend/`, `backend/` with Jackson's Telegram webhook, and `admin/` console).
+Provision Cloudflare R2 storage, store secrets across `/Backend`, `/Frontend`, and `/Admin` in Infisical Cloud, and configure `.github/workflows/ci.yml`.
 
 ---
 
 ## 2. Vercel Deployment Plan
 
-1. **Storefront Project (`frontend/`):**
+1. **Frontend Project (`frontend/` — Buyer Storefront):**
    - Set Root Directory to `frontend`.
-   - Use the default Vercel domain (`https://<storefront-project>.vercel.app`).
+   - Use the default Vercel domain (`https://<frontend-project>.vercel.app`).
    - Enable Preview deployments for PRs and Production deployments for `main`.
-   - Set `NEXT_PUBLIC_API_URL` to the Vercel backend URL (`https://<backend-project>.vercel.app`).
-2. **Admin Console Project:**
-   - Use a separate Vercel project and its default Vercel domain (`https://<admin-project>.vercel.app`).
-   - Add both `*.vercel.app` frontend origins to backend CORS allowed origins and set `ADMIN_COOKIE_SECURE=true` and `CSRF_COOKIE_SECURE=true`.
-3. **Backend Project (`backend/`):**
+   - Sync Infisical `/Frontend` (`NEXT_PUBLIC_API_URL=https://<backend-project>.vercel.app`).
+2. **Admin Console Project (`admin/` — Separate Vercel Project):**
+   - Set Root Directory to `admin`.
+   - Use its own dedicated Vercel domain (`https://<admin-project>.vercel.app`).
+   - Sync Infisical `/Admin` (`NEXT_PUBLIC_API_URL=https://<backend-project>.vercel.app`).
+3. **Backend Project (`backend/` — FastAPI):**
    - Set Root Directory to `backend` with FastAPI entrypoint `main:app`.
-   - Use the default Vercel domain (`https://<backend-project>.vercel.app`).
-   - Set `USER_COOKIE_SECURE=true`, `USER_COOKIE_SAMESITE=lax`, and `FRONTEND_URL` to the storefront `*.vercel.app` URL.
+   - Use its default Vercel domain (`https://<backend-project>.vercel.app`).
+   - Sync Infisical `/Backend` with `FRONTEND_URL=https://<frontend-project>.vercel.app` and `ADMIN_URL=https://<admin-project>.vercel.app`.
+   - Set `USER_COOKIE_SECURE=true`, `ADMIN_COOKIE_SECURE=true`, `CSRF_COOKIE_SECURE=true`, and `SAMESITE=lax`.
    - Verify SSE streaming works on the deployed backend.
    - Register the Telegram webhook (`setWebhook`) to `https://<backend-project>.vercel.app/webhooks/telegram` with `secret_token`.
    - Register the Stripe webhook to `https://<backend-project>.vercel.app/payment/webhook/stripe`.
@@ -53,7 +55,7 @@ Create a fast PR check workflow in `.github/workflows/ci.yml`:
    - Run `bun run lint` and `bun run typecheck`.
    - Run `bun run build`.
 3. **Secrets Sync:**
-   - Sync Infisical `/Backend` and `/Frontend` secrets to Vercel (including `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and Cloudflare R2 keys).
+   - Sync Infisical `/Backend`, `/Frontend`, and `/Admin` folders to the 3 Vercel projects (including `ADMIN_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and Cloudflare R2 keys).
 
 ---
 
@@ -61,9 +63,9 @@ Create a fast PR check workflow in `.github/workflows/ci.yml`:
 
 | Day | Deliverable | Done Criteria |
 | --- | --- | --- |
-| **Day 1 (Dec 2)** | Provision Cloudflare R2 + Infisical R2 secrets (`dev` & `prod`), create Vercel projects (`backend/`, `frontend/`), and test `/health` and `/ready` | Backend is live on HTTPS; EX and Jackson have R2 secrets in Infisical `dev` |
-| **Day 2 (Dec 3)** | Write `.github/workflows/ci.yml` and point Telegram (`setWebhook`) and Stripe webhooks to the Vercel backend URL | PR checks pass; Telegram and Stripe webhooks work on live HTTPS |
-| **Day 3 (Dec 4)** | Verify CORS, cookies (`nl_sid`, `nl_csrf`, `admin_sid`, `csrf_token`), SSE streaming, and both storefront + admin `*.vercel.app` URLs | **Code Freeze**; production stack is ready for Dec 5 to Dec 7 live selling |
+| **Day 1 (Dec 2)** | Provision Cloudflare R2 + Infisical secrets (`dev` & `prod` across `/Backend`, `/Frontend`, `/Admin`), create all 3 Vercel projects (`frontend`, `backend`, `admin`), and test `/health` and `/ready` | Backend is live on HTTPS; team has Infisical secrets ready |
+| **Day 2 (Dec 3)** | Finish `.github/workflows/ci.yml` and point Telegram (`setWebhook`) and Stripe webhooks to the Vercel backend URL | PR checks pass; Telegram and Stripe webhooks work on live HTTPS |
+| **Day 3 (Dec 4)** | Verify CORS, cookies (`nl_sid`, `nl_csrf`, `admin_sid`, `csrf_token`), SSE streaming, and all 3 `*.vercel.app` URLs | **Code Freeze**; production stack is ready for Dec 5 to Dec 7 live selling |
 
 ---
 

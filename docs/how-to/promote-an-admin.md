@@ -1,7 +1,7 @@
 # How-To: Grant or Revoke Admin Access
 
-Use this guide to grant or revoke Admin Console (`/_console`) access for a Supabase user account.
-Admins can manage storefront items, monitor AI chats, and mark consignment seller payouts as paid.
+Use this guide to grant or revoke Admin Dashboard access for a Supabase user account.
+Admins can moderate storefront items, view AI chats, and mark consignment seller payouts as paid.
 
 ---
 
@@ -38,6 +38,6 @@ infisical run --env=dev --path=/Backend -- uv run python -m scripts.promote_admi
 
 ## Verify
 
-1. Open the Admin Console login page (`http://localhost:3000/_console/login` locally, or your deployed admin `*.vercel.app` URL).
+1. Open the Admin Dashboard login page (`http://localhost:3001/login` locally, or your deployed `https://<admin-project>.vercel.app/login` URL).
 2. Sign in with your email and password.
 3. Enter the one-time verification code sent to Mailpit (`http://localhost:8025` in dev) or your email inbox (in prod).

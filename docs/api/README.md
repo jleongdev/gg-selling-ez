@@ -15,7 +15,7 @@ Do not install `@supabase/supabase-js` in the frontend.
    - FastAPI issues an httpOnly `nl_sid` session cookie and a readable `nl_csrf` cookie.
    - Send `credentials: 'include'` on every request.
    - Send the `nl_csrf` cookie value in the `X-CSRF-Token` header on every `POST`, `PATCH`, `PUT`, and `DELETE` request.
-2. **Admin Sessions (`/_console`):**
+2. **Admin Sessions (dedicated Admin Console Vercel project):**
    - Admin login uses email, password, and email OTP 2FA.
    - FastAPI issues an httpOnly `admin_sid` cookie and a readable `csrf_token` cookie.
    - Send `credentials: 'include'` and the `X-CSRF-Token` header on every mutating `/admin/*` request.

@@ -8,12 +8,11 @@
 
 ## 1. Objective
 
-Build a new frontend in `frontend/` with a React or Next.js e-commerce template.
-Connect the frontend to the FastAPI backend (`http://localhost:8000`).
+Build two separate frontend applications as dedicated Vercel projects connected to the FastAPI backend (`http://localhost:8000`):
+1. **Frontend Storefront (`frontend/` Vercel project):** Let buyers browse items, negotiate with the AI agent, and pay with Stripe Checkout.
+2. **Admin Console (`admin/` Vercel project):** Let admins moderate items and buyers, monitor AI chats, and track seller payouts.
 
-Deliver two apps in one frontend project:
-1. **Buyer Storefront:** Let buyers browse items, negotiate with the AI agent, and pay with Stripe Checkout.
-2. **Admin Dashboard (`/_console`):** Let admins manage items, monitor AI chats, and track seller payouts.
+Do not mount the admin dashboard under `/_console` or use a custom subdomain. Deploy it as its own dedicated Vercel project (`ADMIN_URL`).
 
 ---
 
@@ -50,14 +49,17 @@ Deliver two apps in one frontend project:
 - **Checkout Result Pages (`/checkout/success`, `/checkout/cancel`):**
   - Call the FastAPI payment confirm endpoint on `/checkout/success` and show the order status.
 
-### B. Admin Dashboard (`/_console`, Priority 2)
+### B. Admin Console (`admin/`, Dedicated Vercel Project, Priority 2)
 
-- **Admin Login (`/_console/login`):** Connect email, password, and 2FA OTP to `/admin/auth/*`.
-- **Overview and Payouts (`/_console`):**
-  - Show counts for active items, sold items, and total revenue.
-  - Show an orders table with item, buyer, final price, Telegram seller handle, and a **Mark Paid** button (`PATCH /admin/orders/{id}/payout`).
-- **Items Page (`/_console/items`):** List, edit, or delete items.
-- **Chats Page (`/_console/chats`):** View active AI chats and toggle AI on or off.
+Deploy the Admin Console as a separate Vercel project (`https://<admin-project>.vercel.app`, `ADMIN_URL`; Infisical `/Admin` folder):
+- **Admin Login (`/login`):** Connect email, password, and 2FA OTP to `/admin/auth/*`.
+- **Overview and Payouts (`/` and `/orders`):**
+  - Show summary counts (`GET /admin/summary`) for users, Telegram sellers, items, orders, pending or paid payouts, and total sales.
+  - Show an orders table with status updates (`PUT /admin/orders/{id}/status`), refunds (`POST /admin/orders/refund/{item_id}`), and a **Mark Paid** button (`PATCH /admin/orders/{id}/payout`).
+- **Sellers (`/sellers`):** List registered Telegram consignment sellers (`GET /admin/sellers`).
+- **Items Moderation (`/items`):** List and delete items (`GET /admin/items`, `DELETE /admin/items/{id}`). Sellers create and edit items through the Telegram bot.
+- **Chats Monitoring (`/chats`):** View read-only chat transcripts (`GET /admin/chats`, `GET /admin/chats/{user_id}`) and toggle AI on or off (`GET` / `PUT /admin/users/{user_id}/ai`).
+- **Users Moderation (`/users`):** List, ban or unban, and delete buyers (`GET /admin/users`, `PUT /admin/users/{user_id}/ban`, `DELETE /admin/users/{user_id}`).
 
 ---
 
@@ -65,6 +67,6 @@ Deliver two apps in one frontend project:
 
 | Day | Deliverable | Done Criteria |
 | --- | --- | --- |
-| **Day 1 (Dec 2)** | New React/Next.js app in `frontend/`, API client (cookies + CSRF), Catalog (`/`), and Item Detail (`/items/[id]`) | `mise run dev` starts `:3000` and shows live items from FastAPI |
+| **Day 1 (Dec 2)** | New React/Next.js storefront in `frontend/`, API client (cookies + CSRF), Catalog (`/`), and Item Detail (`/items/[id]`) | `mise run dev` starts `:3000` and shows live items from FastAPI |
 | **Day 2 (Dec 3)** | Buyer Auth, AI Negotiation Chat (SSE), and Stripe Checkout success/cancel pages | Full buyer flow works from browse to paid order |
-| **Day 3 (Dec 4)** | Admin Dashboard (`/_console` login, items, orders, payout button, chats) and mobile layout check | **Code Freeze**; deployed on Vercel with Jason |
+| **Day 3 (Dec 4)** | Dedicated `admin/` Vercel project (login, overview, orders/payouts, sellers, items, chats, users) and mobile layout check | **Code Freeze**; all 3 Vercel projects (`frontend`, `backend`, `admin`) deployed with Jason |

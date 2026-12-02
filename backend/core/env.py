@@ -90,10 +90,11 @@ SMTP_FROM = os.getenv("SMTP_FROM")
 # the fallback so existing deployments keep working without a new secret.
 ADMIN_NOTIFY_EMAIL = os.getenv("ADMIN_NOTIFY_EMAIL") or RESEND_FORWARD_TO
 
-# Public URL of the frontend, used for Stripe redirect URLs etc.
-# Defaults to the local dev server; set FRONTEND_URL=https://negolah.my in
-# staging/production. Trailing slash is stripped so we can build paths safely.
+# Public URL of the storefront frontend, used for Stripe redirect URLs etc.
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
+
+# Public URL of the dedicated Admin Console Vercel project.
+ADMIN_URL = os.getenv("ADMIN_URL", "http://localhost:3001").rstrip("/")
 
 # Public origin of this API, used to build the OAuth callback and the links in
 # Supabase auth emails. Mirrors FRONTEND_URL's derivation rather than hardcoding

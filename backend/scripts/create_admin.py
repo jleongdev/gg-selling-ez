@@ -78,7 +78,7 @@ def main():
 
     grant_admin(user_id, email)
     print("✅ Admin allowlist updated (Redis).")
-    print("\nLog in at /_console/login — password, then the 6-digit code emailed to you.")
+    print("\nLog in at the Admin Dashboard (/login on ADMIN_URL) — password, then the 6-digit code emailed to you.")
 
 
 if __name__ == "__main__":
