@@ -134,7 +134,8 @@ def test_create_admin_main_creates_new_user_when_not_found(monkeypatch, capsys, 
     out = capsys.readouterr().out
     assert "Created user new@example.com (new-user-id)" in out
     assert "Admin allowlist updated" in out
-    assert "/_console/login" in out
+    assert "/login" in out
+    assert "/_console" not in out
 
 
 def test_create_admin_main_updates_existing_user_and_merges_app_metadata(monkeypatch, capsys, fake_supabase):

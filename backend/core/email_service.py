@@ -18,6 +18,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from core.env import (
     ADMIN_NOTIFY_EMAIL,
+    ADMIN_URL,
     FRONTEND_URL,
     RESEND_API_KEY,
     RESEND_FORWARD_FROM,
@@ -197,7 +198,7 @@ def send_seller_sale_alert(seller_email: str, order: dict) -> bool:
     date_str = datetime.now(UTC).strftime("%B %d, %Y")
 
     subject = f"You sold {item_name} for RM{amount:.2f}"
-    admin_orders_url = f"{FRONTEND_URL}/_console/orders"
+    admin_orders_url = f"{ADMIN_URL}/orders"
 
     context = {
         "subject": subject,
@@ -273,7 +274,7 @@ def send_human_transfer_alert(user_id: str, reason: str, user_email: str = None,
     admin_email = ADMIN_NOTIFY_EMAIL or ""
     user_display = user_email or user_id
     subject = f"Action needed: chat handed to you — {user_display}"
-    console_chat_url = f"{FRONTEND_URL}/_console/chats?user={user_id}"
+    console_chat_url = f"{ADMIN_URL}/chats?user={user_id}"
     date_str = datetime.now(UTC).strftime("%B %d, %Y %H:%M UTC")
 
     reason_str = reason or "Customer requested human intervention"

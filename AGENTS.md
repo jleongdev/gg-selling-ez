@@ -27,9 +27,9 @@ Sellers must write titles, write descriptions, research prices, and answer buyer
 | Member | Role | Focus Area | PRD |
 | --- | --- | --- | --- |
 | **Terry** | PM / Backend | Multi-seller consignment refactor, repo setup, live selling, pitch | [PRD-TERRY](docs/prd/PRD-TERRY-backend-refactor.md) |
-| **EX** | Frontend | React / Next.js storefront and `/_console` admin dashboard | [PRD-EX](docs/prd/PRD-EX-frontend.md) |
+| **EX** | Frontend | React / Next.js storefront (`frontend/`) and dedicated Admin Console (`admin/`) | [PRD-EX](docs/prd/PRD-EX-frontend.md) |
 | **Jackson** | Backend | Telegram bot webhook and listing agent inside `backend/` | [PRD-JACKSON](docs/prd/PRD-JACKSON-telegram-bot.md) |
-| **Jason** | DevOps | Vercel deployments (`frontend/` and `backend/`), CI/CD, Infisical | [PRD-JASON](docs/prd/PRD-JASON-devops.md) |
+| **Jason** | DevOps | 3 Vercel deployments (`frontend/`, `backend/`, `admin/`), CI/CD, Infisical | [PRD-JASON](docs/prd/PRD-JASON-devops.md) |
 
 ### Quickstart
 Run the setup script once after you clone the repository:
@@ -106,7 +106,7 @@ identity (0)  <  catalog (1)  <  billing (2)  <  negotiation (3)
 
 ## 4. Frontend Architecture (React / Next.js)
 
-`frontend/` is ready for the new React or Next.js storefront and `/_console` admin dashboard.
+`frontend/` hosts the buyer e-commerce storefront, and `admin/` hosts the Admin Console as a separate Vercel project (`ADMIN_URL`).
 
 Follow these backend integration rules:
 - **API Contract:** Read [`docs/api/openapi.json`](docs/api/openapi.json) or `http://localhost:8000/docs`.
@@ -119,7 +119,7 @@ Follow these backend integration rules:
 ## 5. Secrets and Environment Variables
 
 - Never commit secrets, service-role keys, Telegram bot tokens, or API keys.
-- Manage secrets in Infisical Cloud (`.infisical.yaml`, paths `/Backend` and `/Frontend`).
+- Manage secrets in Infisical Cloud (`.infisical.yaml`, paths `/Backend`, `/Frontend`, and `/Admin`).
 - Run `infisical login` once to unlock dev secrets.
 - Use `backend/.env.example` as a template for local development without Infisical.
 

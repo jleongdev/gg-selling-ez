@@ -55,7 +55,7 @@ def grant(email: str):
     admin_supabase.auth.admin.update_user_by_id(user.id, {"app_metadata": meta})
     grant_admin(user.id, email)
     print(f"✅ Granted admin to {email} ({user.id}).")
-    print("   They must now log in via the /_console admin login (password + email OTP).")
+    print("   They must now log in via the Admin Dashboard (/login on ADMIN_URL — password + email OTP).")
 
 
 def revoke(email: str):

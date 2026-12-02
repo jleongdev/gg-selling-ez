@@ -60,7 +60,7 @@ cd backend
 infisical run --env=dev --path=/Backend -- uv run python -m scripts.promote_admin grant you@example.com
 ```
 
-3. Sign in at `/_console/login` and read your 2FA OTP code in Mailpit (`http://localhost:8025`).
+3. Sign in at the Admin Dashboard (`/login` on `ADMIN_URL`) and read your 2FA OTP code in Mailpit (`http://localhost:8025`).
 
 ---
 

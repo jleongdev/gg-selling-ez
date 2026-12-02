@@ -168,7 +168,8 @@ def test_send_human_transfer_alert_success():
         assert "🚨" not in payload["subject"]
         assert "Needs your response" in payload["html"]
         assert "Customer wants to speak to manager" in payload["html"]
-        assert "_console/chats?user=user_test_456" in payload["html"]
+        assert "/chats?user=user_test_456" in payload["html"]
+        assert "_console" not in payload["html"]
         assert "#4f46e5" in payload["html"]
 
 
@@ -216,13 +217,13 @@ def test_render_email_template_all_templates():
             "order_id": "ord_999",
             "buyer_email": "buyer@example.com",
             "date_str": "September 05, 2026",
-            "admin_orders_url": "https://example.com/_console/orders",
+            "admin_orders_url": "https://admin.example.com/orders",
         },
     )
     assert "Item sold" in alert
     assert "RM250.00" in alert
     assert "buyer@example.com" in alert
-    assert "https://example.com/_console/orders" in alert
+    assert "https://admin.example.com/orders" in alert
 
     unread = email_service.render_email_template(
         "unread_message.html",
@@ -260,7 +261,7 @@ def test_render_email_template_all_templates():
             "user_display": "Alice",
             "reason": "Technical inquiry",
             "summary": "User wants specs",
-            "console_chat_url": "https://example.com/_console/chats?user=usr_123",
+            "console_chat_url": "https://admin.example.com/chats?user=usr_123",
             "date_str": "September 05, 2026 12:00 UTC",
         },
     )
