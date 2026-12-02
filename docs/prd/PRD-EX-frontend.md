@@ -2,7 +2,7 @@
 
 - **Owner:** EX (Frontend Lead)
 - **Build Window:** Dec 2 to Dec 4 (Code Freeze: **Dec 4, 23:59**)
-- **Related PRDs:** [Terry (Backend Refactor)](PRD-TERRY-backend-refactor.md) · [Jackson (Telegram Bot)](PRD-JACKSON-telegram-bot.md) · [Jason (DevOps)](PRD-JASON-devops.md)
+- **Related PRDs:** [Terry (Backend Refactor)](PRD-TERRY-backend-refactor.md) · [Jackson (Telegram Bot)](PRD-JACKSON-telegram-bot.md) · [Jerry  (DevOps)](PRD-JERRY-devops.md)
 
 ---
 
@@ -69,4 +69,4 @@ Deploy the Admin Console as a separate Vercel project (`https://<admin-project>.
 | --- | --- | --- |
 | **Day 1 (Dec 2)** | New React/Next.js storefront in `frontend/`, API client (cookies + CSRF), Catalog (`/`), and Item Detail (`/items/[id]`) | `mise run dev` starts `:3000` and shows live items from FastAPI |
 | **Day 2 (Dec 3)** | Buyer Auth, AI Negotiation Chat (SSE), and Stripe Checkout success/cancel pages | Full buyer flow works from browse to paid order |
-| **Day 3 (Dec 4)** | Dedicated `admin/` Vercel project (login, overview, orders/payouts, sellers, items, chats, users) and mobile layout check | **Code Freeze**; all 3 Vercel projects (`frontend`, `backend`, `admin`) deployed with Jason |
+| **Day 3 (Dec 4)** | Dedicated `admin/` Vercel project (login, overview, orders/payouts, sellers, items, chats, users) and mobile layout check | **Code Freeze**; all 3 Vercel projects (`frontend`, `backend`, `admin`) deployed with Jerry  |

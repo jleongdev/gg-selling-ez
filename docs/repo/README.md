@@ -30,7 +30,7 @@ gg-selling-ez/
 │   ├── migrations/           # Append-only SQL migrations
 │   └── templates/            # Supabase Auth email templates
 └── docs/
-    ├── prd/                  # Team PRDs (Terry, EX, Jackson, Jason)
+    ├── prd/                  # Team PRDs (Terry, EX, Jackson, Jerry )
     ├── api/                  # OpenAPI schema (openapi.json) and API guide
     ├── architecture/         # System and ILMU AI agent architecture
     ├── ci-cd/                # Vercel deployment and CI/CD guide

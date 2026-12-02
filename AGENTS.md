@@ -29,7 +29,7 @@ Sellers must write titles, write descriptions, research prices, and answer buyer
 | **Terry** | PM / Backend | Multi-seller consignment refactor, repo setup, live selling, pitch | [PRD-TERRY](docs/prd/PRD-TERRY-backend-refactor.md) |
 | **EX** | Frontend | React / Next.js storefront (`frontend/`) and dedicated Admin Console (`admin/`) | [PRD-EX](docs/prd/PRD-EX-frontend.md) |
 | **Jackson** | Backend | Telegram bot webhook and listing agent inside `backend/` | [PRD-JACKSON](docs/prd/PRD-JACKSON-telegram-bot.md) |
-| **Jason** | DevOps | 3 Vercel deployments (`frontend/`, `backend/`, `admin/`), CI/CD, Infisical | [PRD-JASON](docs/prd/PRD-JASON-devops.md) |
+| **Jerry ** | DevOps | 3 Vercel deployments (`frontend/`, `backend/`, `admin/`), CI/CD, Infisical | [PRD-JERRY](docs/prd/PRD-JERRY-devops.md) |
 
 ### Quickstart
 Run the setup script once after you clone the repository:

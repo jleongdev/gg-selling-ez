@@ -1,7 +1,7 @@
 # CI/CD and Deployment
 
 All three web surfaces deploy on **Vercel** using default `*.vercel.app` domains, with secrets managed in **Infisical Cloud**.
-See [PRD-JASON-devops.md](../prd/PRD-JASON-devops.md) for the full deployment and setup tutorial.
+See [PRD-JERRY-devops.md](../prd/PRD-JERRY-devops.md) for the full deployment and setup tutorial.
 
 ---
 
