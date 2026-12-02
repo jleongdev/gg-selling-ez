@@ -23,7 +23,7 @@ def _storage_accesses() -> list[tuple[str, int, str]]:
             continue
         if rel.as_posix() in _ALLOWED:
             continue
-        for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
             if isinstance(node, ast.Attribute) and node.attr in _STORAGE_ATTRS:
                 found.append((rel.as_posix(), node.lineno, node.attr))
     return sorted(found)

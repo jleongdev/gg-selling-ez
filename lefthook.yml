@@ -10,7 +10,7 @@ pre-commit:
   jobs:
     - name: backend-lint
       glob: "backend/**/*.py"
-      run: cd backend && uv run ruff check --fix .
+      run: cd backend && mise exec -- uv run ruff check --fix .
 
 pre-push:
   parallel: true
@@ -18,4 +18,7 @@ pre-push:
     - name: backend-test
       # -x stops on first failure; --no-cov skips coverage to stay fast.
       # Full coverage enforcement runs in CI via `mise run test`.
-      run: cd backend && uv run pytest --no-cov -q -x
+      # `mise exec` supplies uv even when mise shims are not on PATH, and
+      # `python -m pytest` avoids Windows Application Control blocking the
+      # generated .venv pytest.exe launcher.
+      run: cd backend && mise exec -- uv run python -m pytest --no-cov -q -x
