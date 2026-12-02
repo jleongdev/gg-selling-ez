@@ -1,6 +1,6 @@
 # PRD: DevOps — Vercel Deployments, CI/CD, and Secrets
 
-- **Owner:** Jason (DevOps Lead)
+- **Owner:** Jerry (DevOps Lead)
 - **Build Window:** Dec 2 to Dec 4 (Code Freeze: **Dec 4, 23:59**)
 - **Related PRDs:** [Terry (Backend Refactor)](PRD-TERRY-backend-refactor.md) · [EX (Frontend)](PRD-EX-frontend.md) · [Jackson (Telegram Bot)](PRD-JACKSON-telegram-bot.md)
 
