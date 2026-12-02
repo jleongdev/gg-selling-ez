@@ -18,6 +18,21 @@ function Write-Ok($msg)   { Write-Host "[OK] $msg" -ForegroundColor Green }
 function Write-Warn($msg) { Write-Host "[!]  $msg" -ForegroundColor Yellow }
 function Write-Err($msg)  { Write-Host "[X]  $msg" -ForegroundColor Red }
 
+function Invoke-NativeCommand($Command) {
+    # Windows PowerShell 5.1 raises a terminating NativeCommandError when a
+    # native command writes to stderr while $ErrorActionPreference is Stop.
+    # Relax the preference only for the duration of the command, then restore
+    # it, and return the command's exit code.
+    $previousEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $Command
+    } finally {
+        $ErrorActionPreference = $previousEap
+    }
+    return $LASTEXITCODE
+}
+
 function Refresh-Path {
     $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
     $userPath    = [Environment]::GetEnvironmentVariable("Path", "User")
@@ -44,19 +59,25 @@ function Ensure-UserPathEntry($entry) {
 }
 
 function Install-WingetPackage($id, $name) {
-    Write-Warn "$name not found — installing via winget ($id)..."
+    Write-Warn "$name not found - installing via winget ($id)..."
     winget install --id $id -e --source winget --accept-package-agreements --accept-source-agreements
-    if ($LASTEXITCODE -ne 0) {
-        throw "winget failed to install $name ($id). Exit code: $LASTEXITCODE"
-    }
+    $wingetExit = $LASTEXITCODE
     Refresh-Path
+    # 0x8A15002B (-1978335189) means the package is already installed and no
+    # upgrade is available. That is not a failure, so do not abort on it.
+    if ($wingetExit -ne 0 -and $wingetExit -ne -1978335189) {
+        throw "winget failed to install $name ($id). Exit code: $wingetExit"
+    }
     Write-Ok "$name installed"
 }
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
 
-Write-Host "gg-selling-ez — Windows One-Command Setup" -ForegroundColor White
+# Pick up tools that are already installed but missing from this session's PATH.
+Refresh-Path
+
+Write-Host "gg-selling-ez - Windows One-Command Setup" -ForegroundColor White
 Write-Host "Repo root: $RepoRoot"
 
 # --- 1. winget ---------------------------------------------------------------
@@ -167,7 +188,7 @@ if (Test-Path "$RepoRoot\frontend\package.json") {
     }
     Write-Ok "Frontend dependencies installed"
 } else {
-    Write-Warn "No frontend\package.json yet (awaiting React/Next.js scaffold) — skipping bun install"
+    Write-Warn "No frontend\package.json yet (awaiting React/Next.js scaffold) - skipping bun install"
 }
 
 # --- 8. Git hooks (Lefthook) -------------------------------------------------
@@ -177,21 +198,35 @@ Write-Ok "Lefthook pre-commit & pre-push hooks installed"
 
 # --- 9. Infisical authentication ---------------------------------------------
 Write-Step "9/9 Checking Infisical authentication"
-infisical run --env=dev --path=/Backend -- cmd /c exit 0 *> $null
-if ($LASTEXITCODE -eq 0) {
+# Use 'login status' for the probe: unlike 'infisical run', it never triggers
+# an interactive login flow, so it cannot block when output is redirected.
+$infisicalExit = Invoke-NativeCommand { infisical login status *> $null }
+if ($infisicalExit -eq 0) {
     Write-Ok "Infisical is already authenticated for this project"
 } else {
     Write-Warn "Infisical login required (this unlocks shared dev secrets for Backend & Frontend)."
-    infisical login
-    infisical run --env=dev --path=/Backend -- cmd /c exit 0 *> $null
-    if ($LASTEXITCODE -eq 0) {
-        Write-Ok "Infisical authenticated and project secrets verified"
+    Write-Host "A browser window will open. Finish the login, then return here." -ForegroundColor Yellow
+    # Run login directly so its prompt and browser URL stay visible. Do not
+    # pipe it to Out-Null or through a capturing helper.
+    $loginEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        infisical login
+    } finally {
+        $ErrorActionPreference = $loginEap
+    }
+    $infisicalExit = Invoke-NativeCommand { infisical login status *> $null }
+    if ($infisicalExit -eq 0) {
+        Write-Ok "Infisical authenticated. Ask Terry to confirm your team access if secrets are empty."
     } else {
-        Write-Warn "Logged into Infisical, but could not fetch /Backend dev secrets. Ask Terry to verify your team access in Infisical."
+        Write-Warn "Infisical login did not complete. Run 'infisical login' manually, then ask Terry to verify your team access in Infisical."
     }
 }
 
 # --- Summary -----------------------------------------------------------------
+# Informational only: never abort if a tool prints notices on stderr (for
+# example the Supabase CLI update message).
+$ErrorActionPreference = "Continue"
 Write-Host "`n============================================================" -ForegroundColor Green
 Write-Host "  Setup complete!" -ForegroundColor Green
 Write-Host "============================================================" -ForegroundColor Green
