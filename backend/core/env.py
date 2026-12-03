@@ -60,6 +60,10 @@ ILMU_VISION_MODEL = os.getenv("ILMU_VISION_MODEL", "ilmu-vision-v1.3")
 STRIPE_API_KEY = os.getenv("STRIPE_API_KEY")
 STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET")
 
+# Telegram seller bot (SPEC-119). Provisioned from Infisical /Backend.
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+TELEGRAM_WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET")
+
 RESEND_API_KEY = os.getenv("RESEND_API_KEY")
 RESEND_WEBHOOK_SECRET = os.getenv("RESEND_WEBHOOK_SECRET")
 # Inbound mail (e.g. support@gg-selling-ez.app) has no real mailbox yet — forward it
