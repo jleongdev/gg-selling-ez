@@ -1,5 +1,5 @@
 ---
-id: SPEC-042
+id: SPEC-064
 title: Boundary Enforcement Covers the Whole Backend
 status: complete
 priority: medium

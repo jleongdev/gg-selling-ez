@@ -1,5 +1,5 @@
 ---
-id: SPEC-043
+id: SPEC-066
 title: An Actual Modular Monolith — Acyclic Domains, One Composition Root
 status: complete
 priority: high

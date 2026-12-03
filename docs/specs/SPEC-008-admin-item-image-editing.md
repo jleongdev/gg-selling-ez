@@ -1,5 +1,5 @@
 ---
-id: SPEC-005
+id: SPEC-008
 title: Admin Item Image Editing
 status: complete
 priority: high

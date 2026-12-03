@@ -1,5 +1,5 @@
 ---
-id: SPEC-035
+id: SPEC-055
 title: Supabase User ID Resolution
 status: complete
 priority: high

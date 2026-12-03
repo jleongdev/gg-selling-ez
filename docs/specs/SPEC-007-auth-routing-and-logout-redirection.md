@@ -1,5 +1,5 @@
 ---
-id: SPEC-004
+id: SPEC-007
 title: Auth Routing and Context-Aware Logout Redirection
 status: complete
 priority: medium

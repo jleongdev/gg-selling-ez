@@ -1,5 +1,5 @@
 ---
-id: SPEC-014
+id: SPEC-023
 title: Real-Time Discount SSE Signal and Item Cache
 status: complete
 priority: high

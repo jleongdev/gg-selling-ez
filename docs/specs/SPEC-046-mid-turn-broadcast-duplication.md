@@ -1,5 +1,5 @@
 ---
-id: SPEC-027
+id: SPEC-046
 title: A Broadcast That Lands Mid-Turn Duplicates The Whole Reply
 status: complete
 priority: high

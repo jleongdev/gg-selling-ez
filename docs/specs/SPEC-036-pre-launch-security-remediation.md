@@ -1,5 +1,5 @@
 ---
-id: SPEC-020
+id: SPEC-036
 title: Pre-Launch Security Remediation - CSRF, Fail-Open IDOR, Account Takeover, Payment-Link Spoofing
 status: complete
 priority: high

@@ -1,5 +1,5 @@
 ---
-id: SPEC-034
+id: SPEC-054
 title: Server-Enforced Negotiation Ratchet
 status: complete
 priority: high

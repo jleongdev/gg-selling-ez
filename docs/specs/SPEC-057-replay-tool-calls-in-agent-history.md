@@ -1,5 +1,5 @@
 ---
-id: SPEC-037
+id: SPEC-057
 title: Replay Tool Calls in Agent History
 status: complete
 priority: high

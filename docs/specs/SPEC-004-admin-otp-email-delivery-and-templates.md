@@ -1,5 +1,5 @@
 ---
-id: SPEC-002
+id: SPEC-004
 title: Admin OTP Email Delivery & Branded HTML Templates
 status: complete
 priority: high

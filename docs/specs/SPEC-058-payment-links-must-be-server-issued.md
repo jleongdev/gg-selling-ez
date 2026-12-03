@@ -1,5 +1,5 @@
 ---
-id: SPEC-038
+id: SPEC-058
 title: Payment Links Must Be Server-Issued
 status: complete
 priority: high

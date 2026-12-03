@@ -1,5 +1,5 @@
 ---
-id: SPEC-003
+id: SPEC-005
 title: Trilingual Item Localization, Determinate Upload Progress, and Modal Polish
 status: complete
 priority: high

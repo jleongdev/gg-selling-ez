@@ -1,5 +1,5 @@
 ---
-id: SPEC-046
+id: SPEC-070
 title: Security Audit Remediation
 status: in-progress
 priority: high

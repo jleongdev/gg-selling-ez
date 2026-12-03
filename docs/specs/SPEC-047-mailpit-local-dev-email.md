@@ -1,5 +1,5 @@
 ---
-id: SPEC-028
+id: SPEC-047
 title: Mailpit Local Dev Email + Dev Resend Retirement Plan
 status: complete
 priority: medium

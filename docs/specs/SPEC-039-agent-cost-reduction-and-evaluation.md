@@ -1,5 +1,5 @@
 ---
-id: SPEC-021
+id: SPEC-039
 title: Agent Cost Reduction - Item Knowledge Card over Per-Turn Vision, and a Harness to Prove It
 status: complete
 priority: high
