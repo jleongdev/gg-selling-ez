@@ -2,7 +2,7 @@
 
 - **Owner:** Jackson (Backend — Telegram Bot and Agent)
 - **Build Window:** Dec 2 to Dec 4 (Code Freeze: **Dec 4, 23:59**)
-- **Related PRDs:** [Terry (Backend Refactor)](PRD-TERRY-backend-refactor.md) · [EX (Frontend)](PRD-EX-frontend.md) · [Jason (DevOps)](PRD-JASON-devops.md)
+- **Related PRDs:** [Terry (Backend Refactor)](PRD-TERRY-backend-refactor.md) · [EX (Frontend)](PRD-EX-frontend.md) · [Jerry  (DevOps)](PRD-JERRY-devops.md)
 
 ---
 
@@ -51,8 +51,8 @@ Let sellers list and manage unused items through Telegram without an app or web 
   - Call `SellerService` (`domains/identity`), `CatalogService` (`domains/catalog`), and `image_analyzer` (`domains/negotiation`) through package exports or `console/`.
   - Keep `uv run pytest tests/test_domain_boundaries.py` green.
 - **Secrets (injected from Infisical `/Backend` by `mise run dev`):**
-  - `TELEGRAM_BOT_TOKEN` (provisioned by Jason)
-  - `TELEGRAM_WEBHOOK_SECRET` (provisioned by Jason)
+  - `TELEGRAM_BOT_TOKEN` (provisioned by Jerry )
+  - `TELEGRAM_WEBHOOK_SECRET` (provisioned by Jerry )
   - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (already in Infisical `dev /Backend`)
   - `REDIS_URL` (local Redis in `dev`; Upstash `rediss://` in `prod`)
 

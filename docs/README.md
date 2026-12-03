@@ -56,7 +56,6 @@ updated when the system moves on; a later record supersedes them instead.
 | 〃 | the spec or ADR index is stale, or an ADR lacks `Status`/`Date` | `mise run docs:index` |
 | `backend/tests/test_spec_registry.py` | a spec number repeats, its status is not in the vocabulary, or a `complete` spec has an unticked box | edit the frontmatter or the criteria |
 | `markdownlint-cli2` (`mise run docs:lint`) | a living doc breaks Markdown structure rules | fix the Markdown |
-| Vale (`mise run docs:prose`) | a product name is misspelled (error); marketing or condescending wording appears (warning) | reword; style in `.vale/styles/NegoLah` |
 | `docs_tools stale` (`mise run docs:stale`) | never fails: lists living docs older than the code they describe | re-read the doc against the code |
 | Playwright (`mise run test:e2e`) | the deployed API or SPA breaks a contract (sessions, OAuth callback, floor-price exposure) | see `frontend/e2e/` |
 

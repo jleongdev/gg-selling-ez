@@ -547,7 +547,7 @@ def test_the_admin_cookie_is_host_only_by_default():
 
 
 def test_signing_in_and_out_expire_the_legacy_shared_domain_cookie(monkeypatch):
-    monkeypatch.setattr(admin_session, "LEGACY_SESSION_COOKIE_DOMAIN", ".negolah.my")
+    monkeypatch.setattr(admin_session, "LEGACY_SESSION_COOKIE_DOMAIN", ".gg-selling-ez.app")
 
     signed_in = Response()
     admin_session._set_cookie(signed_in, "sid-1")
@@ -555,7 +555,7 @@ def test_signing_in_and_out_expire_the_legacy_shared_domain_cookie(monkeypatch):
     clear_session(make_request(cookies={}), signed_out)
 
     for response in (signed_in, signed_out):
-        legacy = [c for c in set_cookie_values(response) if b"domain=.negolah.my" in c.lower()]
+        legacy = [c for c in set_cookie_values(response) if b"domain=.gg-selling-ez.app" in c.lower()]
         assert len(legacy) == 1
         assert legacy[0].startswith(admin_session.ADMIN_COOKIE_NAME.encode() + b"=")
         assert b"max-age=0" in legacy[0].lower()

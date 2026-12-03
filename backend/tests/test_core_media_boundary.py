@@ -1,4 +1,4 @@
-"""SPEC-108 — `core/media.py` is the only production code that touches object storage.
+"""SPEC-108 — `core/cdn.py` is the only production code that touches object storage.
 
 Before SPEC-108 five call sites each did `admin_supabase.storage.from_(…)` and
 stored whatever `get_public_url()` returned, which is how a vendor URL ended up
@@ -12,7 +12,7 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent
 _SKIP = {".venv", "htmlcov", "__pycache__", "migrations", "tests", "scripts", "evals"}
 _STORAGE_ATTRS = {"storage", "get_public_url"}
-_ALLOWED = {"core/media.py"}
+_ALLOWED = {"core/cdn.py"}
 
 
 def _storage_accesses() -> list[tuple[str, int, str]]:

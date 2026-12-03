@@ -197,11 +197,11 @@ def test_session_cookies_are_host_only_by_default():
 
 
 def test_signing_in_expires_the_cookie_left_under_the_old_shared_domain(monkeypatch):
-    monkeypatch.setattr(user_session, "LEGACY_SESSION_COOKIE_DOMAIN", ".negolah.my")
+    monkeypatch.setattr(user_session, "LEGACY_SESSION_COOKIE_DOMAIN", ".gg-selling-ez.app")
     response = Response()
     open_session_for(response, make_supabase_session())
 
-    legacy = [c for c in set_cookie_headers(response) if "domain=.negolah.my" in c.lower()]
+    legacy = [c for c in set_cookie_headers(response) if "domain=.gg-selling-ez.app" in c.lower()]
     assert len(legacy) == 1
     assert legacy[0].startswith(f"{USER_COOKIE_NAME}=") and "max-age=0" in legacy[0].lower()
 
@@ -209,8 +209,8 @@ def test_signing_in_expires_the_cookie_left_under_the_old_shared_domain(monkeypa
 def test_no_legacy_cleanup_when_the_session_cookie_still_uses_that_domain(monkeypatch):
     """An operator who pins USER_COOKIE_DOMAIN back to the shared domain must not
     have the login response expire the cookie it has just set."""
-    monkeypatch.setattr(user_session, "LEGACY_SESSION_COOKIE_DOMAIN", ".negolah.my")
-    monkeypatch.setattr(user_session, "USER_COOKIE_DOMAIN", ".negolah.my")
+    monkeypatch.setattr(user_session, "LEGACY_SESSION_COOKIE_DOMAIN", ".gg-selling-ez.app")
+    monkeypatch.setattr(user_session, "USER_COOKIE_DOMAIN", ".gg-selling-ez.app")
     response = Response()
     open_session_for(response, make_supabase_session())
 
@@ -220,7 +220,7 @@ def test_no_legacy_cleanup_when_the_session_cookie_still_uses_that_domain(monkey
 
 
 def test_signing_out_expires_both_the_host_only_and_the_legacy_cookie(monkeypatch):
-    monkeypatch.setattr(user_session, "LEGACY_SESSION_COOKIE_DOMAIN", ".negolah.my")
+    monkeypatch.setattr(user_session, "LEGACY_SESSION_COOKIE_DOMAIN", ".gg-selling-ez.app")
     sid = create_session("user-1", "a", "r", int(time.time()) + 3600)
     request = SimpleNamespace(cookies={USER_COOKIE_NAME: sid})
     response = Response()
@@ -229,7 +229,7 @@ def test_signing_out_expires_both_the_host_only_and_the_legacy_cookie(monkeypatc
 
     expired = [c for c in set_cookie_headers(response) if c.startswith(f"{USER_COOKIE_NAME}=")]
     assert len(expired) == 2
-    assert any("domain=.negolah.my" in c.lower() for c in expired)
+    assert any("domain=.gg-selling-ez.app" in c.lower() for c in expired)
     assert not _live(sid)
 
 

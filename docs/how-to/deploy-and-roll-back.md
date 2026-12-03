@@ -20,7 +20,7 @@ single container restarts, and open SSE streams reconnect on their own.
 ## Check it
 
 ```bash
-curl -s https://api.negolah.my/ready       # 200 and "status": "ready"
+curl -s https://api.gg-selling-ez.app/ready       # 200 and "status": "ready"
 ```
 
 The `uptime` workflow polls `/` and `/ready` every 10 minutes.

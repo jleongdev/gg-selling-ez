@@ -1,5 +1,5 @@
 name: Bug report
-description: Something on negolah.my or in this code does not work as it should.
+description: Something on gg-selling-ez.app or in this code does not work as it should.
 labels: [bug]
 body:
   - type: markdown

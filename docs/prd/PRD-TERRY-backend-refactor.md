@@ -3,7 +3,7 @@
 - **Owner:** Terry (Project Manager and Backend Lead)
 - **Build Window:** Dec 2 to Dec 4 (Code Freeze: **Dec 4, 23:59**)
 - **Live Selling Window:** Dec 5 to Dec 7 (Hackathon Due: **Dec 7**)
-- **Related PRDs:** [EX (Frontend)](PRD-EX-frontend.md) · [Jackson (Telegram Bot)](PRD-JACKSON-telegram-bot.md) · [Jason (DevOps)](PRD-JASON-devops.md)
+- **Related PRDs:** [EX (Frontend)](PRD-EX-frontend.md) · [Jackson (Telegram Bot)](PRD-JACKSON-telegram-bot.md) · [Jerry  (DevOps)](PRD-JERRY-devops.md)
 
 ---
 

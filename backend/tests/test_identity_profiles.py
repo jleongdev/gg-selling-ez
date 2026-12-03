@@ -2,7 +2,7 @@
 
 from domains.identity.profiles import resolve_avatar_url
 
-CDN = "https://media.example.test"
+CDN = "https://cdn.example.test"
 GOOGLE = "https://lh3.googleusercontent.com/a/photo"
 
 

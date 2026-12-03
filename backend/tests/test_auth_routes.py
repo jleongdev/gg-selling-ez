@@ -409,8 +409,8 @@ def test_user_payload_serves_an_uploaded_avatar_from_the_cdn():
     payload = auth_routes._user_payload(user)
 
     assert payload["user_metadata"] == {
-        "custom_avatar_url": "https://media.example.test/avatars/u-1/abc.png",
-        "avatar_url": "https://media.example.test/avatars/u-1/old.png",
+        "custom_avatar_url": "https://cdn.example.test/avatars/u-1/abc.png",
+        "avatar_url": "https://cdn.example.test/avatars/u-1/old.png",
         "name": "B",
     }
     # The user object itself is not mutated.

@@ -351,7 +351,7 @@ async def test_update_profile_with_avatar_success(client, auth_user, patch_supab
 
     body = resp.json()
     # SPEC-108: the client gets the CDN URL; the metadata keeps the key.
-    assert body["avatar_url"] == f"https://media.example.test/{key}"
+    assert body["avatar_url"] == f"https://cdn.example.test/{key}"
     assert body["display_name"] == "Avatar User"
 
     # The upload goes to `custom_avatar_url`, NOT `avatar_url`. Supabase
@@ -386,7 +386,7 @@ async def test_update_profile_avatar_preserves_google_avatar_url(client, auth_us
     assert updated_metadata["avatar_url"] == "https://lh3.googleusercontent.com/a/google-photo"
 
     # The response reports the *effective* avatar, which is now the upload.
-    assert resp.json()["avatar_url"] == f"https://media.example.test/{key}"
+    assert resp.json()["avatar_url"] == f"https://cdn.example.test/{key}"
 
 
 async def test_update_profile_reports_provider_avatar_when_no_upload(client, auth_user, patch_supabase):

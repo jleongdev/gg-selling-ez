@@ -19,7 +19,7 @@ import pytest
 from core import media
 from core.media import MediaStore, MediaStoreNotConfigured, media_key, media_url
 
-CDN = "https://media.example.test"
+CDN = "https://cdn.example.test"
 LEGACY = "https://test-project.supabase.co/storage/v1/object/public/test-images"
 
 
@@ -55,7 +55,7 @@ def test_media_key_reads_every_form_a_row_can_hold(value, key):
         "",
         42,
         "https://lh3.googleusercontent.com/a/photo.jpg",
-        # Another project's bucket, or another bucket in ours, is not our media.
+        # Another project's bucket, or another bucket in ours, is not our cdn.
         "https://other-project.supabase.co/storage/v1/object/public/test-images/items/a/0.jpeg",
         "https://test-project.supabase.co/storage/v1/object/public/other-bucket/a.png",
         "data:image/png;base64,AAAA",

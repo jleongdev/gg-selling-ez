@@ -41,7 +41,7 @@ mise run dev
 - **Terry (PM and Backend Refactor):** [PRD-TERRY-backend-refactor.md](docs/prd/PRD-TERRY-backend-refactor.md)
 - **EX (Frontend — React / Next.js):** [PRD-EX-frontend.md](docs/prd/PRD-EX-frontend.md)
 - **Jackson (Telegram Bot and Agent):** [PRD-JACKSON-telegram-bot.md](docs/prd/PRD-JACKSON-telegram-bot.md)
-- **Jason (DevOps — Vercel and CI/CD):** [PRD-JASON-devops.md](docs/prd/PRD-JASON-devops.md)
+- **Jerry  (DevOps — Vercel and CI/CD):** [PRD-JERRY-devops.md](docs/prd/PRD-JERRY-devops.md)
 
 ---
 

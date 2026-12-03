@@ -313,7 +313,7 @@ def test_to_public_list_image_path():
     assert json.loads(out["images"]) == ["https://x.test/x.jpg", "https://x.test/y.jpg"]
 
 
-CDN = "https://media.example.test"
+CDN = "https://cdn.example.test"
 LEGACY = "https://test-project.supabase.co/storage/v1/object/public/test-images"
 
 

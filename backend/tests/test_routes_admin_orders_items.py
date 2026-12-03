@@ -256,7 +256,7 @@ async def test_admin_list_items_serves_photos_as_cdn_urls(client, admin_user, ad
 
     response = await client.get("/admin/items")
 
-    assert json.loads(response.json()[0]["image_path"]) == {"a.jpeg": "https://media.example.test/items/item-1/a.jpeg"}
+    assert json.loads(response.json()[0]["image_path"]) == {"a.jpeg": "https://cdn.example.test/items/item-1/a.jpeg"}
 
 
 async def test_admin_list_items_empty(client, admin_user, admin_supabase):

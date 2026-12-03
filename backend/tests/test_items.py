@@ -299,7 +299,7 @@ def test_get_featured_items_exception_falls_back_to_empty_list(patch_supabase, f
 # upload_item
 # ---------------------------------------------------------------------------
 
-CDN = "https://media.example.test"
+CDN = "https://cdn.example.test"
 LEGACY = "https://test-project.supabase.co/storage/v1/object/public/test-images"
 _ITEM_KEY = re.compile(r"^items/[0-9a-f-]{36}/[0-9a-f]{16}\.png$")
 
@@ -661,7 +661,7 @@ async def test_sync_item_images_missing_item_returns_none(patch_supabase, fake_s
     patch_supabase("domains.catalog.items", admin=fake_supabase)
     fake_supabase.table.return_value.select.return_value.eq.return_value.execute.return_value = make_supabase_result([])
 
-    result = await sync_item_images("ghost", ["https://media.example.test/items/ghost/a.jpg"])
+    result = await sync_item_images("ghost", ["https://cdn.example.test/items/ghost/a.jpg"])
 
     assert result is None
 
