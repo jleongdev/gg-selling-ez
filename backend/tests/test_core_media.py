@@ -90,8 +90,8 @@ def test_media_url_tolerates_a_trailing_slash_on_the_cdn_setting(monkeypatch):
 
 
 def test_new_key_is_unique_and_scoped():
-    first = cdn.new_key("items/item-1", "jpeg")
-    second = cdn.new_key("items/item-1", "jpeg")
+    first = media.new_key("items/item-1", "jpeg")
+    second = media.new_key("items/item-1", "jpeg")
     assert first != second
     assert first.startswith("items/item-1/") and first.endswith(".jpeg")
     assert media_key(first) == first

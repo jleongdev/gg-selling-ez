@@ -342,8 +342,8 @@ async def test_update_profile_with_avatar_success(client, auth_user, patch_supab
     )
 
     assert resp.status_code == 200
-    fake_cdn.put.assert_called_once()
-    key, body_bytes, content_type = fake_cdn.put.call_args.args
+    fake_media.put.assert_called_once()
+    key, body_bytes, content_type = fake_media.put.call_args.args
     assert key.startswith("avatars/user-1/")
     assert key.endswith(".png")
     assert body_bytes == small_file
@@ -380,7 +380,7 @@ async def test_update_profile_avatar_preserves_google_avatar_url(client, auth_us
     )
 
     assert resp.status_code == 200
-    key = fake_cdn.put.call_args.args[0]
+    key = fake_media.put.call_args.args[0]
     updated_metadata = fake_admin.auth.admin.update_user_by_id.call_args[0][1]["user_metadata"]
     assert updated_metadata["custom_avatar_url"] == key
     assert updated_metadata["avatar_url"] == "https://lh3.googleusercontent.com/a/google-photo"
@@ -420,7 +420,7 @@ async def test_update_profile_avatar_too_large(client, auth_user, patch_supabase
 
     assert resp.status_code == 400
     assert "too large" in resp.json()["detail"].lower()
-    fake_cdn.put.assert_not_called()
+    fake_media.put.assert_not_called()
     fake_admin.auth.admin.update_user_by_id.assert_not_called()
 
 
@@ -450,7 +450,7 @@ async def test_update_profile_avatar_upload_failure(client, auth_user, patch_sup
     auth_user("user-1")
     fake_admin = MagicMock()
     fake_admin.auth.admin.get_user_by_id.return_value = _existing_user_result()
-    fake_cdn.put.side_effect = Exception("storage down")
+    fake_media.put.side_effect = Exception("storage down")
     patch_supabase("domains.identity.routes", admin=fake_admin, user=MagicMock())
 
     resp = await client.put(
@@ -482,7 +482,7 @@ async def test_update_profile_avatar_filename_is_never_used_for_the_extension(
     )
 
     assert resp.status_code == 200
-    file_path = fake_cdn.put.call_args.args[0]
+    file_path = fake_media.put.call_args.args[0]
     assert file_path.endswith(".png")
     assert "avatar" not in file_path.removeprefix("avatars/")
 
@@ -566,7 +566,7 @@ async def test_delete_account_ends_every_session_and_removes_avatars(
     fake_admin = MagicMock()
     # Self-service uploads live under `avatars/<user>/`; the admin console used
     # to name them `avatars/<user>_<rand>`. Both are the user's face.
-    fake_cdn.list.side_effect = lambda prefix: {
+    fake_media.list.side_effect = lambda prefix: {
         "avatars/user-1/": ["avatars/user-1/a.jpg", "avatars/user-1/b.webp"],
         "avatars/user-1_": ["avatars/user-1_3f2a.png"],
     }[prefix]
@@ -579,7 +579,7 @@ async def test_delete_account_ends_every_session_and_removes_avatars(
     set_cookie = resp.headers.get_list("set-cookie")
     assert any(c.startswith("nl_sid=") and "Max-Age=0" in c for c in set_cookie)
     assert get_cached_ban_status("user-1") is True
-    fake_cdn.delete.assert_called_once_with(
+    fake_media.delete.assert_called_once_with(
         ["avatars/user-1/a.jpg", "avatars/user-1/b.webp", "avatars/user-1_3f2a.png"]
     )
 
