@@ -102,7 +102,7 @@ _TEST_ENV = {
     "STORAGE_BUCKET": "test-images",
     # SPEC-108: pinned, and no R2 credentials — an unpatched upload raises
     # MediaStoreNotConfigured instead of reaching a real bucket.
-    "MEDIA_CDN_URL": "https://media.example.test",
+    "MEDIA_CDN_URL": "https://cdn.example.test",
     "R2_ACCOUNT_ID": "",
     "R2_ACCESS_KEY_ID": "",
     "R2_SECRET_ACCESS_KEY": "",

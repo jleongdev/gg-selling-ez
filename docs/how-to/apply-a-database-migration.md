@@ -1,7 +1,7 @@
 # Apply a database migration
 
 **Goal:** change the Postgres schema safely. CI applies production migrations; you write the
-file, rehearse it on staging, and merge. Background: [ADR-0029](../adr/0029-ci-owns-production-migrations.md).
+file, rehearse it on staging, and merge. Background: [ADR-0022](../adr/0022-ci-owns-production-migrations.md).
 
 ## 1. Write the migration
 
@@ -18,7 +18,7 @@ supabase/migrations/YYYYMMDDHHMMSS_lower_snake_name.sql
   RLS enabled. Give it a public policy only if the browser genuinely needs it — today only `items`
   has one.
 - Columns the client must never read get the treatment `items.min_price` has: revoke the
-  table-wide grant and re-grant the safe columns ([ADR-0009](../adr/0009-confidential-columns-enforced-in-postgres.md)).
+  table-wide grant and re-grant the safe columns ([ADR-0004](../adr/0004-confidential-columns-enforced-in-postgres.md)).
 
 ## 2. Validate
 

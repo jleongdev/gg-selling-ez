@@ -18,7 +18,7 @@ mise run email:diagnose:prod
 It reports, without sending anything or changing any Resend state:
 
 1. which sender and recipient variables are set (values masked);
-2. every domain on the Resend account and whether it is verified — an unverified `negolah.my`
+2. every domain on the Resend account and whether it is verified — an unverified `gg-selling-ez.app`
    means Resend accepts the send and never delivers it;
 3. the most recent outbound emails and their delivery status (delivered, bounced, rejected).
 
@@ -28,6 +28,6 @@ It reports, without sending anything or changing any Resend state:
   five minutes after the seller's first unanswered message, and not at all if the buyer opened
   the chat ([Background work](../workers/README.md)).
 - **Bounced or rejected:** a recipient problem, not ours. The address is in the Resend log.
-- **Delivered but not seen:** spam folder; check SPF and DMARC ([ADR-0014](../adr/0014-cloudflare-security-posture-hardening.md)).
+- **Delivered but not seen:** spam folder; check SPF and DMARC ([ADR-0009](../adr/0009-cloudflare-security-posture-hardening.md)).
 
-Background: [ADR-0012](../adr/0012-transactional-email-sender-and-alerting.md).
+Background: [ADR-0007](../adr/0007-transactional-email-sender-and-alerting.md).

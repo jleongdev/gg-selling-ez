@@ -299,7 +299,7 @@ def test_get_featured_items_exception_falls_back_to_empty_list(patch_supabase, f
 # upload_item
 # ---------------------------------------------------------------------------
 
-CDN = "https://media.example.test"
+CDN = "https://cdn.example.test"
 LEGACY = "https://test-project.supabase.co/storage/v1/object/public/test-images"
 _ITEM_KEY = re.compile(r"^items/[0-9a-f-]{36}/[0-9a-f]{16}\.png$")
 
@@ -326,7 +326,7 @@ async def test_upload_item_success_uploads_images_and_inserts_row(patch_supabase
     )
 
     assert ok is True
-    key, body, content_type = fake_media.put.call_args.args
+    key, body, content_type = fake_cdn.put.call_args.args
     # SPEC-054: the extension and content type come from the DECODE, not from
     # the filename or the client's content_type (which claims jpeg here). This
     # PNG is too small for a re-encode to pay for itself, so the original bytes
@@ -389,7 +389,7 @@ async def test_upload_item_ignores_the_filename_entirely(patch_supabase, fake_su
     )
 
     assert ok is True
-    key, _, content_type = fake_media.put.call_args.args
+    key, _, content_type = fake_cdn.put.call_args.args
     assert key.endswith(".png")
     assert content_type == "image/png"
 
@@ -402,7 +402,7 @@ async def test_upload_item_rejects_a_payload_that_is_not_an_image(patch_supabase
     ok = await upload_item(name="Nope", description="desc", condition="used", uploaded_images=images, price=1.0)
 
     assert ok is False
-    fake_media.put.assert_not_called()
+    fake_cdn.put.assert_not_called()
 
 
 async def test_upload_item_downscales_and_recompresses_a_large_photo(patch_supabase, fake_supabase, fake_media):
@@ -420,7 +420,7 @@ async def test_upload_item_downscales_and_recompresses_a_large_photo(patch_supab
     )
 
     assert ok is True
-    stored = fake_media.put.call_args.args[1]
+    stored = fake_cdn.put.call_args.args[1]
     assert len(stored) < len(big)
     assert max(Image.open(io.BytesIO(stored)).size) == MAX_ITEM_EDGE
 
@@ -439,7 +439,7 @@ async def test_upload_item_multiple_images_all_uploaded_under_distinct_keys(patc
     )
 
     assert ok is True
-    assert fake_media.put.call_count == 3
+    assert fake_cdn.put.call_count == 3
     keys = json.loads(fake_supabase.table.return_value.insert.call_args.args[0]["image_path"])
     # Three identical PNGs, three objects: a name is never reused.
     assert len(set(keys.values())) == 3
@@ -463,7 +463,7 @@ async def test_upload_item_stores_images_in_the_order_they_were_given(patch_supa
         key_for[body] = key
         return key
 
-    fake_media.put.side_effect = slow_put
+    fake_cdn.put.side_effect = slow_put
 
     images = [FakeUploadFile(f"{n}.png", content=body) for n, body in enumerate(bodies)]
     ok = await upload_item(
@@ -481,7 +481,7 @@ async def test_upload_item_stores_images_in_the_order_they_were_given(patch_supa
 
 async def test_upload_item_exception_returns_false(patch_supabase, fake_supabase, fake_media):
     patch_supabase("domains.catalog.items", admin=fake_supabase)
-    fake_media.put.side_effect = Exception("storage exploded")
+    fake_cdn.put.side_effect = Exception("storage exploded")
 
     images = [FakeUploadFile("a.jpg")]
     ok = await upload_item(
@@ -519,7 +519,7 @@ async def test_sync_item_images_keeps_a_subset_in_the_requested_order(patch_supa
     result = await sync_item_images("item-1", [f"{CDN}/items/item-1/c.jpg", f"{CDN}/items/item-1/a.jpg"])
 
     assert list(json.loads(result).items()) == [("c.jpg", "items/item-1/c.jpg"), ("a.jpg", "items/item-1/a.jpg")]
-    fake_media.put.assert_not_called()
+    fake_cdn.put.assert_not_called()
 
 
 async def test_sync_item_images_rewrites_a_kept_legacy_url_as_its_key(patch_supabase, fake_supabase, fake_media):
@@ -535,7 +535,7 @@ async def test_sync_item_images_rewrites_a_kept_legacy_url_as_its_key(patch_supa
     result = await sync_item_images("item-1", [f"{CDN}/items/item-1/1.jpeg", f"{LEGACY}/items/item-1/0.jpeg"])
 
     assert list(json.loads(result).items()) == [("1.jpeg", "items/item-1/1.jpeg"), ("0.jpeg", "items/item-1/0.jpeg")]
-    fake_media.delete.assert_not_called()
+    fake_cdn.delete.assert_not_called()
 
 
 async def test_sync_item_images_uploads_new_files_at_their_requested_position(
@@ -550,7 +550,7 @@ async def test_sync_item_images_uploads_new_files_at_their_requested_position(
         [FakeUploadFile("fresh.png", content=PNG_BYTES, content_type="image/png")],
     )
 
-    key, body, content_type = fake_media.put.call_args.args
+    key, body, content_type = fake_cdn.put.call_args.args
     assert list(json.loads(result).values()) == [key, "items/item-1/a.jpg"]
     assert body == PNG_BYTES
     assert key.startswith("items/item-1/") and key.endswith(".png")
@@ -601,14 +601,14 @@ async def test_sync_item_images_removes_storage_objects_that_dropped_out(patch_s
 
     assert json.loads(result) == {"b.jpg": "items/item-1/b.jpg"}
     # A legacy URL is deleted by the key it names.
-    fake_media.delete.assert_called_once_with(["items/item-1/0.jpeg"])
+    fake_cdn.delete.assert_called_once_with(["items/item-1/0.jpeg"])
 
 
 async def test_sync_item_images_survives_a_failing_storage_remove(patch_supabase, fake_supabase, fake_media):
     """Orphaned bytes are cheaper than a failed save the admin cannot retry."""
     patch_supabase("domains.catalog.items", admin=fake_supabase)
     _stub_current_images(fake_supabase, {"a.jpg": "items/item-1/a.jpg", "b.jpg": "items/item-1/b.jpg"})
-    fake_media.delete.side_effect = Exception("storage down")
+    fake_cdn.delete.side_effect = Exception("storage down")
 
     result = await sync_item_images("item-1", [f"{CDN}/items/item-1/b.jpg"])
 
@@ -620,7 +620,7 @@ async def test_sync_item_images_never_deletes_a_url_that_is_not_ours(patch_supab
     _stub_current_images(fake_supabase, {"0.jpg": "https://cdn.example.com/a.jpg"})
 
     assert json.loads(await sync_item_images("item-1", [])) == {}
-    fake_media.delete.assert_not_called()
+    fake_cdn.delete.assert_not_called()
 
 
 async def test_sync_item_images_returns_empty_map_when_every_photo_is_dropped(
@@ -632,7 +632,7 @@ async def test_sync_item_images_returns_empty_map_when_every_photo_is_dropped(
     result = await sync_item_images("item-1", [])
 
     assert json.loads(result) == {}
-    fake_media.delete.assert_called_once_with(["items/item-1/a.jpg"])
+    fake_cdn.delete.assert_called_once_with(["items/item-1/a.jpg"])
 
 
 async def test_sync_item_images_treats_an_unreadable_image_path_as_empty(patch_supabase, fake_supabase, fake_media):
@@ -643,14 +643,14 @@ async def test_sync_item_images_treats_an_unreadable_image_path_as_empty(patch_s
 
     result = await sync_item_images("item-1", ["new:0"], [FakeUploadFile("fresh.png")])
 
-    assert list(json.loads(result).values()) == [fake_media.put.call_args.args[0]]
-    fake_media.delete.assert_not_called()
+    assert list(json.loads(result).values()) == [fake_cdn.put.call_args.args[0]]
+    fake_cdn.delete.assert_not_called()
 
 
 async def test_sync_item_images_upload_exception_returns_none(patch_supabase, fake_supabase, fake_media):
     patch_supabase("domains.catalog.items", admin=fake_supabase)
     _stub_current_images(fake_supabase, {"a.jpg": "items/item-1/a.jpg"})
-    fake_media.put.side_effect = Exception("storage exploded")
+    fake_cdn.put.side_effect = Exception("storage exploded")
 
     result = await sync_item_images("item-1", ["new:0"], [FakeUploadFile("fresh.png")])
 
@@ -661,7 +661,7 @@ async def test_sync_item_images_missing_item_returns_none(patch_supabase, fake_s
     patch_supabase("domains.catalog.items", admin=fake_supabase)
     fake_supabase.table.return_value.select.return_value.eq.return_value.execute.return_value = make_supabase_result([])
 
-    result = await sync_item_images("ghost", ["https://media.example.test/items/ghost/a.jpg"])
+    result = await sync_item_images("ghost", ["https://cdn.example.test/items/ghost/a.jpg"])
 
     assert result is None
 

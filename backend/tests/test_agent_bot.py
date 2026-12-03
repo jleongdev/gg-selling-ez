@@ -258,7 +258,7 @@ def test_build_messages_hands_the_model_cdn_urls_not_storage_keys(fake_memory, m
     messages = bot._build_messages("user-1", "what does it look like?", item_id="i-1")
 
     urls = [p["image_url"]["url"] for p in messages[0].content if p["type"] == "image_url"]
-    assert urls == ["https://media.example.test/items/i-1/a.jpeg"]
+    assert urls == ["https://cdn.example.test/items/i-1/a.jpeg"]
 
 
 def test_build_messages_with_item_id_not_found_uses_plain_buyer_prefix(fake_memory, monkeypatch):

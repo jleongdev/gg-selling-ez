@@ -19,7 +19,7 @@ import pytest
 from core import media
 from core.media import MediaStore, MediaStoreNotConfigured, media_key, media_url
 
-CDN = "https://media.example.test"
+CDN = "https://cdn.example.test"
 LEGACY = "https://test-project.supabase.co/storage/v1/object/public/test-images"
 
 
@@ -55,7 +55,7 @@ def test_media_key_reads_every_form_a_row_can_hold(value, key):
         "",
         42,
         "https://lh3.googleusercontent.com/a/photo.jpg",
-        # Another project's bucket, or another bucket in ours, is not our media.
+        # Another project's bucket, or another bucket in ours, is not our cdn.
         "https://other-project.supabase.co/storage/v1/object/public/test-images/items/a/0.jpeg",
         "https://test-project.supabase.co/storage/v1/object/public/other-bucket/a.png",
         "data:image/png;base64,AAAA",
@@ -90,8 +90,8 @@ def test_media_url_tolerates_a_trailing_slash_on_the_cdn_setting(monkeypatch):
 
 
 def test_new_key_is_unique_and_scoped():
-    first = media.new_key("items/item-1", "jpeg")
-    second = media.new_key("items/item-1", "jpeg")
+    first = cdn.new_key("items/item-1", "jpeg")
+    second = cdn.new_key("items/item-1", "jpeg")
     assert first != second
     assert first.startswith("items/item-1/") and first.endswith(".jpeg")
     assert media_key(first) == first

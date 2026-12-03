@@ -177,7 +177,7 @@ async def test_profile_avatar_rejects_html_wearing_an_image_filename(client, aut
     )
 
     assert resp.status_code == 400
-    fake_media.put.assert_not_called()
+    fake_cdn.put.assert_not_called()
     fake_admin.auth.admin.update_user_by_id.assert_not_called()
 
 
@@ -192,7 +192,7 @@ async def test_profile_avatar_rejects_svg(client, auth_user, patch_supabase, fak
     )
 
     assert resp.status_code == 400
-    fake_media.put.assert_not_called()
+    fake_cdn.put.assert_not_called()
 
 
 async def test_profile_avatar_stores_the_sniffed_type_not_the_declared_one(
@@ -211,7 +211,7 @@ async def test_profile_avatar_stores_the_sniffed_type_not_the_declared_one(
     )
 
     assert resp.status_code == 200
-    upload_args = fake_media.put.call_args.args
+    upload_args = fake_cdn.put.call_args.args
     assert upload_args[2] == "image/png"
 
 
@@ -229,7 +229,7 @@ async def test_profile_avatar_accepts_a_heic_photo_and_stores_it_as_jpeg(client,
     )
 
     assert resp.status_code == 200
-    upload_args = fake_media.put.call_args.args
+    upload_args = fake_cdn.put.call_args.args
     assert upload_args[0].endswith(".jpg")
     assert upload_args[2] == "image/jpeg"
     # Converted, not passed through: no browser renders the original.
@@ -250,7 +250,7 @@ async def test_profile_avatar_extension_comes_from_the_bytes(client, auth_user, 
     )
 
     assert resp.status_code == 200
-    file_path = fake_media.put.call_args.args[0]
+    file_path = fake_cdn.put.call_args.args[0]
     assert file_path.endswith(".jpg")
     assert "php" not in file_path
 
@@ -268,7 +268,7 @@ async def test_profile_avatar_filename_cannot_escape_the_user_prefix(client, aut
     )
 
     assert resp.status_code == 200
-    file_path = fake_media.put.call_args.args[0]
+    file_path = fake_cdn.put.call_args.args[0]
     assert file_path.startswith("avatars/user-1/")
     assert ".." not in file_path
     assert file_path.count("/") == 2

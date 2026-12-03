@@ -36,7 +36,7 @@ def test_asgi_scope_with_cf_connecting_ip():
     scope = {
         "type": "http",
         "headers": [
-            (b"host", b"api.negolah.my"),
+            (b"host", b"api.gg-selling-ez.app"),
             (b"cf-connecting-ip", b"203.0.113.88"),
         ],
         "client": ("172.16.0.3", 54321),
@@ -47,7 +47,7 @@ def test_asgi_scope_with_cf_connecting_ip():
 def test_asgi_scope_fallback_to_client():
     scope = {
         "type": "http",
-        "headers": [(b"host", b"api.negolah.my")],
+        "headers": [(b"host", b"api.gg-selling-ez.app")],
         "client": ("198.51.100.99", 54321),
     }
     assert get_client_ip(scope) == "198.51.100.99"

@@ -284,7 +284,7 @@ def test_email_template_renders_cdn_brand_logo():
         },
     )
     # SPEC-108: the logo comes from our own media CDN, never a Supabase host.
-    assert 'src="https://media.example.test/branding/logo.png"' in html
+    assert 'src="https://cdn.example.test/branding/logo.png"' in html
     assert "supabase" not in html
     assert "<img src=" in html
     assert 'alt="gg-selling-ez"' in html
@@ -407,8 +407,8 @@ def test_shipment_template_renders_without_a_courier_or_tracking_number():
             "tracking_number": None,
             "tracking_url": None,
             "date_str": "September 10, 2026",
-            "chat_url": "https://negolah.my/chat",
-            "orders_url": "https://negolah.my/orders",
+            "chat_url": "https://gg-selling-ez.app/chat",
+            "orders_url": "https://gg-selling-ez.app/orders",
             "delivered": False,
         },
     )
@@ -451,10 +451,10 @@ def test_smtp_from_header_follows_the_fallback_chain(monkeypatch):
     monkeypatch.setattr(email_service, "SMTP_HOST", "localhost")
     monkeypatch.setattr(email_service, "SMTP_PORT", 1025)
 
-    monkeypatch.setattr(email_service, "SMTP_FROM", "gg-selling-ez Dev <dev@negolah.my>")
+    monkeypatch.setattr(email_service, "SMTP_FROM", "gg-selling-ez Dev <dev@gg-selling-ez.app>")
     with patch("smtplib.SMTP") as mock_smtp_cls:
         email_service.send_purchase_receipt("buyer@example.com", SMTP_ORDER)
-        assert _smtp_sink(mock_smtp_cls)["From"] == "gg-selling-ez Dev <dev@negolah.my>"
+        assert _smtp_sink(mock_smtp_cls)["From"] == "gg-selling-ez Dev <dev@gg-selling-ez.app>"
 
     monkeypatch.setattr(email_service, "SMTP_FROM", None)
     monkeypatch.setattr(email_service, "RESEND_FORWARD_FROM", None)
@@ -493,7 +493,7 @@ def test_no_smtp_host_keeps_the_resend_path(monkeypatch):
 
 
 def test_resend_sends_from_the_verified_domain_sender_only(monkeypatch):
-    monkeypatch.setattr(email_service, "RESEND_FORWARD_FROM", "gg-selling-ez <receipts@negolah.my>")
+    monkeypatch.setattr(email_service, "RESEND_FORWARD_FROM", "gg-selling-ez <receipts@gg-selling-ez.app>")
     with patch("httpx2.Client") as mock_client_cls:
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -503,7 +503,7 @@ def test_resend_sends_from_the_verified_domain_sender_only(monkeypatch):
 
         assert email_service.send_purchase_receipt("buyer@example.com", SMTP_ORDER) is True
         payload = mock_client.post.call_args.kwargs.get("json")
-        assert payload["from"] == "gg-selling-ez <receipts@negolah.my>"
+        assert payload["from"] == "gg-selling-ez <receipts@gg-selling-ez.app>"
 
 
 def test_resend_without_a_sender_fails_closed(monkeypatch):

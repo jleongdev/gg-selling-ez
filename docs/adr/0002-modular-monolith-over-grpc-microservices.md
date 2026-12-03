@@ -2,36 +2,37 @@
 
 - Status: Accepted
 - Deciders: Terry (owner), AI Agent
-- Superseded in part by: [ADR-0027](0027-code-relocation-into-domain-packages.md), [ADR-0030](0030-the-domain-graph-is-acyclic.md)
+- Superseded in part by: [ADR-0020](0020-code-relocation-into-domain-packages.md), [ADR-0023](0023-the-domain-graph-is-acyclic.md)
 
 ## Context
 
-As the platform evolved to support autonomous negotiations, image analysis, and administration, we considered breaking the backend into microservices communicating over gRPC.
+We considered breaking the backend into gRPC microservices as the platform added autonomous negotiations, image analysis, and administration.
 
-The deployment target is an **AWS Lightsail instance (2 GB RAM, 1-2 vCPUs)** behind a Caddy reverse proxy.
+The deployment target is a **Vercel Hobby plan FastAPI project** (`backend/` with entrypoint `main:app`).
 
 ### Decision Drivers
 
-- **Memory Constraints:** Running multiple Python processes, gRPC servers, and auxiliary containers would quickly exceed 2 GB RAM, leading to kernel OOM killing.
-- **Browser Compatibility:** Web browsers cannot speak native HTTP/2 gRPC without gRPC-Web proxies (e.g., Envoy), adding another moving piece.
-- **Operational Simplicity:** A single modular process requires zero distributed tracing, service meshes, or complex multi-service deployment orchestrations.
-- **Development Velocity:** In-process domain communication avoids network serialization overhead and network failure modes.
+- **Serverless Bundle and Function Limits:** The Vercel Hobby plan restricts deployment size, function count, and memory.
+- **Cold Start Overhead:** Multiple Python microservice deployments increase cold start latency and exceed Hobby plan limits.
+- **Browser Compatibility:** Web browsers cannot speak native HTTP/2 gRPC without gRPC-Web proxies such as Envoy.
+- **Operational Simplicity:** One modular FastAPI project needs no distributed tracing, service meshes, or multi-service orchestration.
+- **Development Velocity:** In-process domain calls avoid network serialization overhead and network failure modes.
 
 ## Considered Options
 
-1. **Distributed gRPC Microservices:** Partition into separate services (Catalog, Negotiation, Billing, Identity) with protobuf definitions and internal gRPC channels.
-2. **Modular Monolith:** Retain a single FastAPI application process, strictly partitioned into internal bounded domains (`domains/catalog`, `domains/negotiation`, `domains/billing`, `domains/identity`, `domains/webhooks`) with clear Domain Service interfaces and shared infrastructure (`core/`).
+1. **Distributed gRPC Microservices:** Split the backend into separate services (Catalog, Negotiation, Billing, Identity) using protobuf definitions and gRPC channels.
+2. **Modular Monolith:** Run one FastAPI application (`main:app`) partitioned into bounded domains (`domains/catalog`, `domains/negotiation`, `domains/billing`, `domains/identity`, `domains/webhooks`) and shared `core/` infrastructure.
 
 ## Decision
 
 We chose **Option 2: Modular Monolith**.
 
-- Business logic is partitioned into `backend/domains/` with strict domain boundaries.
-- Cross-domain interactions occur through explicit exported service contracts (`CatalogService`, `BillingService`) rather than direct database table access.
+- Business logic lives in `backend/domains/` with strict domain boundaries.
+- Cross-domain calls use exported service contracts (`CatalogService`, `BillingService`) instead of direct table access.
 - Shared infrastructure lives in `backend/core/` (`config.py`, `database.py`, `security.py`, `telemetry.py`).
-- Single deployment artifact running on AWS Lightsail behind Caddy.
+- One FastAPI project (`backend/main.py`) deploys to the Vercel Hobby plan.
 
 ## Consequences
 
-- **Positive:** Low memory footprint (<250 MB RSS), fast test execution (880 tests in ~5s), zero inter-service network latency, simple CI/CD deployment.
-- **Negative:** Independent scaling of individual subdomains is not possible without splitting, though unnecessary given current transaction volumes.
+- **Positive:** Low memory footprint (<250 MB RSS), fast tests, zero inter-service network latency, and one Vercel deployment.
+- **Negative:** Subdomains cannot scale independently without splitting, which is acceptable for current traffic volumes.

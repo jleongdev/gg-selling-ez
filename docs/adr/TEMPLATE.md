@@ -1,7 +1,6 @@
 # ADR-NNNN: <Decision, stated as what was chosen>
 
 - Status: Proposed
-- Relates to: SPEC-NNN
 
 <!--
 Status is one of: Proposed | Accepted | Rejected | Deprecated | Superseded by ADR-NNNN

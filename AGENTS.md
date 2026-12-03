@@ -1,6 +1,6 @@
 # Agent Guide — gg-selling-ez Monorepo
 
-This repository is the hackathon version of `nego-lah`, built for the **YTL AI Labs / ILMU Hackathon** ([competition page](https://hackathon.ilmu.ai/competitions/2)).
+This repository is built for the **YTL AI Labs / ILMU Hackathon** ([competition page](https://hackathon.ilmu.ai/competitions/2)).
 
 ---
 
@@ -86,7 +86,7 @@ console/   Composition root for screens that need multiple domains.
            May import every domain. No domain may import console/.
 ```
 
-Follow the strict domain layer order (SPEC-097, ADR-0030):
+Follow the strict domain layer order (SPEC-066, ADR-0023):
 
 ```
 identity (0)  <  catalog (1)  <  billing (2)  <  negotiation (3)
@@ -110,8 +110,8 @@ identity (0)  <  catalog (1)  <  billing (2)  <  negotiation (3)
 
 Follow these backend integration rules:
 - **API Contract:** Read [`docs/api/openapi.json`](docs/api/openapi.json) or `http://localhost:8000/docs`.
-- **Server-Side Cookie Auth (SPEC-093, ADR-0028):** Do not install `@supabase/supabase-js`. FastAPI sets httpOnly cookies (`nl_sid`, `admin_sid`). Send `credentials: 'include'` on every request and send the CSRF cookie (`nl_csrf` or `csrf_token`) in the `X-CSRF-Token` header on mutations.
-- **Realtime via SSE (SPEC-094):** Use `new EventSource(url, { withCredentials: true })` for chat messages and typing indicators.
+- **Server-Side Cookie Auth (SPEC-062, ADR-0021):** Do not install `@supabase/supabase-js`. FastAPI sets httpOnly cookies (`nl_sid`, `admin_sid`). Send `credentials: 'include'` on every request and send the CSRF cookie (`nl_csrf` or `csrf_token`) in the `X-CSRF-Token` header on mutations.
+- **Realtime via SSE (SPEC-063):** Use `new EventSource(url, { withCredentials: true })` for chat messages and typing indicators.
 - **Dev Server:** Keep `bun dev` on port `3000` inside `frontend/`.
 
 ---

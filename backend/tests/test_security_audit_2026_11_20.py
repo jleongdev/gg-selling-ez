@@ -426,7 +426,7 @@ async def test_sec23_pagination_limits_are_bounded(client, auth_user):
 async def test_sec24_turnstile_fails_closed_when_hostname_missing_and_allowlist_set(monkeypatch):
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("TURNSTILE_SECRET_KEY", "real-prod-secret")
-    monkeypatch.setenv("TURNSTILE_HOSTNAMES", "negolah.my")
+    monkeypatch.setenv("TURNSTILE_HOSTNAMES", "gg-selling-ez.app")
 
     mock_response = MagicMock(status_code=200)
     mock_response.json.return_value = {"success": True}  # no hostname field
