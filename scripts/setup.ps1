@@ -33,6 +33,19 @@ function Invoke-NativeCommand($Command) {
     return $LASTEXITCODE
 }
 
+function Get-SmartAppControlState {
+    # VerifiedAndReputablePolicyState: 0 = off, 1 = enforced, 2 = evaluation.
+    # Return 0 when the value/key is missing so callers never throw.
+    try {
+        $state = (Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' `
+                    -Name VerifiedAndReputablePolicyState -ErrorAction Stop).VerifiedAndReputablePolicyState
+    } catch {
+        return 0
+    }
+    if ($state -isnot [int]) { return 0 }
+    return $state
+}
+
 function Refresh-Path {
     $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
     $userPath    = [Environment]::GetEnvironmentVariable("Path", "User")
@@ -79,6 +92,25 @@ Refresh-Path
 
 Write-Host "gg-selling-ez - Windows One-Command Setup" -ForegroundColor White
 Write-Host "Repo root: $RepoRoot"
+
+# --- 0. Smart App Control preflight ------------------------------------------
+# Smart App Control silently blocks unsigned executables. mise, uv, bun and
+# supabase ship unsigned Windows binaries, so without this check the script
+# dies later with "An Application Control policy has blocked this file".
+if ((Get-SmartAppControlState) -eq 1) {
+    Write-Host ""
+    Write-Err "Windows Smart App Control is ON and blocks unsigned developer tools."
+    Write-Warn "mise.exe, uv, bun, node (via mise) and supabase are unsigned, so this setup cannot work while it is enforced."
+    Write-Host ""
+    Write-Host "Fix this first:" -ForegroundColor Yellow
+    Write-Host "  1. Open Windows Security -> App & browser control -> Smart App Control settings"
+    Write-Host "  2. Set Smart App Control to Off"
+    Write-Host "  3. Re-run this script (restart Windows if mise is still blocked afterwards)"
+    Write-Host ""
+    Write-Host "On Windows 11 24H2+/build 26200 with the April 2026 update or later,"
+    Write-Host "Smart App Control can be turned back on later without reinstalling Windows."
+    exit 1
+}
 
 # --- 1. winget ---------------------------------------------------------------
 Write-Step "1/9 Checking winget"

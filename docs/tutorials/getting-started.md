@@ -67,6 +67,7 @@ infisical run --env=dev --path=/Backend -- uv run python -m scripts.promote_admi
 ## Troubleshooting
 
 - **`Infisical login expired`:** Run `infisical login` and retry `mise run dev`.
+- **Windows: `mise.exe` fails with `An Application Control policy has blocked this file`:** Windows Smart App Control is blocking the unsigned `mise` binary (the same applies to `uv`, `bun`, `node` via mise, and `supabase`). Open **Windows Security → App & browser control → Smart App Control settings**, set it to **Off**, then re-run `scripts/setup.ps1` (restart Windows if `mise` is still blocked). On Windows 11 build 26200 with the April 2026 update or later, Smart App Control can be switched back on afterwards without reinstalling Windows.
 - **`/ready` returns 503:** Verify Redis is running (`redis-cli ping` on macOS, or ensure Docker Desktop is running on Windows).
 - **No emails in Mailpit:** Start OrbStack (macOS) or Docker Desktop (Windows) and rerun `mise run dev`.
 - **ILMU AI errors:** Verify `ILMU_API_KEY` is set in Infisical `dev /Backend`.
