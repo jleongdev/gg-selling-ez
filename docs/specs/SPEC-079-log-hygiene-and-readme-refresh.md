@@ -1,5 +1,5 @@
 ---
-id: SPEC-051
+id: SPEC-079
 title: Production Log Hygiene, Tool Cleanup, and README Refresh
 status: complete
 priority: medium

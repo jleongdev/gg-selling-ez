@@ -1,5 +1,5 @@
 ---
-id: SPEC-044
+id: SPEC-067
 title: Retire the `conversations` Table — Reversibly
 status: complete
 priority: medium

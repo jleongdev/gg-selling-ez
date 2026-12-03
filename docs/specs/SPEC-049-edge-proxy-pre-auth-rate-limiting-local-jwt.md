@@ -1,5 +1,5 @@
 ---
-id: SPEC-030
+id: SPEC-049
 title: Pre-Routing ASGI Rate Limiting and Local Cryptographic JWT Verification
 status: complete
 priority: high

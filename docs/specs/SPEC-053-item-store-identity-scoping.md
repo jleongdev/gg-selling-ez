@@ -1,5 +1,5 @@
 ---
-id: SPEC-033
+id: SPEC-053
 title: Item Store Identity Scoping
 status: complete
 priority: high

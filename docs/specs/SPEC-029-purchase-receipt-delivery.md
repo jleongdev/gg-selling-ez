@@ -1,5 +1,5 @@
 ---
-id: SPEC-017
+id: SPEC-029
 title: Purchase-Receipt Email Delivery — Diagnosis & Hardening
 status: complete
 priority: high

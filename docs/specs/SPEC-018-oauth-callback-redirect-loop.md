@@ -1,5 +1,5 @@
 ---
-id: SPEC-011
+id: SPEC-018
 title: OAuth callback stranded on the confirming spinner
 status: complete
 priority: high

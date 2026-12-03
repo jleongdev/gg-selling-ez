@@ -1,5 +1,5 @@
 ---
-id: SPEC-015
+id: SPEC-024
 title: CORS Headers on Defense-Middleware Rejections
 status: complete
 priority: high

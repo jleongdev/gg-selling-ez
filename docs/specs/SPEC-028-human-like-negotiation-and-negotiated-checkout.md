@@ -1,5 +1,5 @@
 ---
-id: SPEC-016
+id: SPEC-028
 title: Human-Like Negotiation Concessions & Negotiated-Price Checkout
 status: complete
 priority: high

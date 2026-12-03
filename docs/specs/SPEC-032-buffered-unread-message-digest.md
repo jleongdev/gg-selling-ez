@@ -1,5 +1,5 @@
 ---
-id: SPEC-018
+id: SPEC-032
 title: Buffered Unread-Message Digest Email
 status: complete
 priority: medium

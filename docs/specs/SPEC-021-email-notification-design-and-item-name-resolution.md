@@ -1,5 +1,5 @@
 ---
-id: SPEC-013
+id: SPEC-021
 title: Transactional Email Design Overhaul & Item Name Resolution
 status: complete
 priority: high

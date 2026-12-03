@@ -1,5 +1,5 @@
 ---
-id: SPEC-040
+id: SPEC-060
 title: Eval Harness Multi-Turn Fidelity
 status: complete
 priority: high

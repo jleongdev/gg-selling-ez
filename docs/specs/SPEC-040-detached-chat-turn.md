@@ -1,5 +1,5 @@
 ---
-id: SPEC-022
+id: SPEC-040
 title: Agent Turn Survives the Buyer Closing the Tab
 status: complete
 priority: high

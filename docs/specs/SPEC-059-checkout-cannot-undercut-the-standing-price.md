@@ -1,5 +1,5 @@
 ---
-id: SPEC-039
+id: SPEC-059
 title: Checkout Cannot Undercut the Standing Price
 status: complete
 priority: high
