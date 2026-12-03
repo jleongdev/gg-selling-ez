@@ -1,5 +1,5 @@
 ---
-id: SPEC-023
+id: SPEC-041
 title: Buyer Unread State Survives a Reload
 status: complete
 priority: high

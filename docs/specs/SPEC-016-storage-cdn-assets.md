@@ -1,5 +1,5 @@
 ---
-id: SPEC-009
+id: SPEC-016
 title: Supabase Storage CDN Assets and FastStart Video Streaming
 status: complete
 priority: medium

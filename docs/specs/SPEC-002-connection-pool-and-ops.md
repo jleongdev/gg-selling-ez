@@ -1,5 +1,5 @@
 ---
-id: SPEC-001
+id: SPEC-002
 title: Database Connection Pool, Infisical Multi-Folder Secrets & API Domain
 status: complete
 priority: high

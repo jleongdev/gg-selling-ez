@@ -1,5 +1,5 @@
 ---
-id: SPEC-006
+id: SPEC-009
 title: Negotiated Price, Checkout Hand-off and Outcome UX, and Stripe SDK v15 Compatibility
 status: complete
 priority: high

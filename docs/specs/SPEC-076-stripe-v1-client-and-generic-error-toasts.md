@@ -1,5 +1,5 @@
 ---
-id: SPEC-048
+id: SPEC-076
 title: StripeClient v1 Checkout Fix & Generic Frontend Error Toasts
 status: complete
 priority: high

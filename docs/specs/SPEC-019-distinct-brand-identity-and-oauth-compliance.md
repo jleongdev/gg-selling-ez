@@ -1,5 +1,5 @@
 ---
-id: SPEC-012
+id: SPEC-019
 title: Distinct Brand Identity, Vector Overhaul, and Google OAuth Compliance
 status: complete
 priority: high

@@ -1,5 +1,5 @@
 ---
-id: SPEC-031
+id: SPEC-051
 title: Unified Single-Agent Architecture with Direct Tool Calling
 status: complete
 priority: high

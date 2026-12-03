@@ -1,5 +1,5 @@
 ---
-id: SPEC-010
+id: SPEC-017
 title: OAuth callback UX and durable custom avatar
 status: complete
 priority: high

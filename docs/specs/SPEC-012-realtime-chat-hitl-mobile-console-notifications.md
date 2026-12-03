@@ -1,5 +1,5 @@
 ---
-id: SPEC-008
+id: SPEC-012
 title: Real-Time Chat, Human-in-the-Loop, Mobile Console, and Notification Gold Standards
 status: complete
 priority: high

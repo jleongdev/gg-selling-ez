@@ -1,5 +1,5 @@
 ---
-id: SPEC-019
+id: SPEC-035
 title: Cash-on-Delivery Refusal and First-Come-First-Served Policy
 status: complete
 priority: medium

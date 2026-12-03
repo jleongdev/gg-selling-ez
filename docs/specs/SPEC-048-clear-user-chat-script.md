@@ -1,5 +1,5 @@
 ---
-id: SPEC-029
+id: SPEC-048
 title: Clear User Chat Ops Script
 status: complete
 priority: medium

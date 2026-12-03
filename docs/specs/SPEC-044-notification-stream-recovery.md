@@ -1,5 +1,5 @@
 ---
-id: SPEC-026
+id: SPEC-044
 title: The Notification Stream Has To Come Back On Its Own
 status: complete
 priority: high

@@ -1,5 +1,5 @@
 ---
-id: SPEC-047
+id: SPEC-074
 title: Password Changes End Other Sessions, Refunds Replay, Chat Attachments Are Bounded
 status: complete
 priority: medium

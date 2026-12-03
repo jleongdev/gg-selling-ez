@@ -1,5 +1,5 @@
 ---
-id: SPEC-007
+id: SPEC-011
 title: Multi-Worker Notification Fan-out and SSE Concurrency Hardening
 status: complete
 priority: high

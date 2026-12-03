@@ -1,5 +1,5 @@
 ---
-id: SPEC-032
+id: SPEC-052
 title: Agent Automatic User Language Adaptation
 status: complete
 priority: high
