@@ -18,7 +18,6 @@ export function ItemCard({ item }: { item: Item }) {
     >
       <div className="relative aspect-square overflow-hidden border-b border-tan bg-cream">
         {cover ? (
-          // eslint-disable-next-line @next/next/no-img-element -- CDN images, no next/image config yet
           <img src={cover} alt={name} className="h-full w-full object-cover" />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-sm text-coffee">

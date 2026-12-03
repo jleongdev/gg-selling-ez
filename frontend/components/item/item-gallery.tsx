@@ -16,7 +16,6 @@ export default function ItemGallery({ images, alt }: ItemGalleryProps) {
     <div className="flex flex-col gap-3">
       <div className="relative aspect-square w-full overflow-hidden border border-tan bg-sand">
         {current ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={current}
             alt={alt}
@@ -40,7 +39,6 @@ export default function ItemGallery({ images, alt }: ItemGalleryProps) {
               } bg-sand`}
               aria-label={`View photo ${index + 1}`}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={src}
                 alt=""
