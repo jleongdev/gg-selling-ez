@@ -3,7 +3,7 @@
 - **Owner:** EX (Frontend Lead)
 - **Status:** Design notes. No application code yet.
 - **Build window:** Dec 2 to Dec 4 (Code Freeze: Dec 4, 23:59).
-- **Source PRDs:** [EX](../docs/prd/PRD-EX-frontend.md) · [Terry](../docs/prd/PRD-TERRY-backend-refactor.md) · [Jackson](../docs/prd/PRD-JACKSON-telegram-bot.md) · [Jason](../docs/prd/PRD-JASON-devops.md)
+- **Source PRDs:** [EX](../docs/prd/PRD-EX-frontend.md) · [Terry](../docs/prd/PRD-TERRY-backend-refactor.md) · [Jackson](../docs/prd/PRD-JACKSON-telegram-bot.md) · [Jerry](../docs/prd/PRD-JERRY-devops.md)
 - **API contract:** [`docs/api/openapi.json`](../docs/api/openapi.json) and `http://localhost:8000/docs`.
 
 ---
@@ -99,6 +99,8 @@ frontend/
 │  │  │  └─ chat/page.tsx            # AI negotiation (/items/[id]/chat)
 │  ├─ login/page.tsx                 # Buyer login
 │  ├─ register/page.tsx              # Buyer registration
+│  ├─ confirm/page.tsx               # Email confirmation landing
+│  ├─ reset-password/page.tsx        # Password reset from email link
 │  └─ checkout/
 │     ├─ success/page.tsx            # Stripe return, call confirm-payment
 │     └─ cancel/page.tsx             # Stripe cancel message
@@ -158,8 +160,10 @@ frontend/
 | `app/page.tsx` | Show active and sold items. Provide search and status filter. |
 | `app/items/[id]/page.tsx` | Show gallery, description, condition, price, and seller. Link to chat. |
 | `app/items/[id]/chat/page.tsx` | Render the negotiation chat for the current buyer. |
-| `app/login/page.tsx` | Log in with email and password. Redirect to `next` or `/`. |
+| `app/login/page.tsx` | Log in with email and password. Redirect to `next` or `/`. Handle `?error=` states from the OAuth callback. |
 | `app/register/page.tsx` | Create an account. Show "check your email" after success. |
+| `app/confirm/page.tsx` | Landing for signup confirmation links. Show the result. Then redirect to `/`. |
+| `app/reset-password/page.tsx` | Landing for recovery links. Take a new password. Then redirect to login. |
 | `app/checkout/success/page.tsx` | Confirm payment with Stripe session data. Show order result. |
 | `app/checkout/cancel/page.tsx` | Explain that payment was cancelled. Link back to the item. |
 | `app/error.tsx` | Show a friendly error and a retry action. |
@@ -194,8 +198,10 @@ See ADMIN_NOTES.md
 | `/` | `GET /items`, optional `GET /items/featured` | `keyword` searches descriptions. Filter status on the client. |
 | `/items/[id]` | `GET /items/{item_id}` | Show seller attribution when present. Hide `min_price`. |
 | `/items/[id]/chat` | See chat table below | One conversation per buyer. `item_id` is context only. |
-| `/login` | `POST /auth/login`, `GET /auth/session` | Turnstile header in production. |
+| `/login` | `POST /auth/login`, `GET /auth/session` | Turnstile header in production. Handle `?error=` from the OAuth callback. |
 | `/register` | `POST /auth/register` | No session is opened. Show confirmation message. |
+| `/confirm` | `GET /auth/session` | Supabase confirmation links land here. The callback opens the session. |
+| `/reset-password` | `POST /auth/password/forgot`, `POST /auth/password/reset` | Recovery links land here. One reset per link. Needs CSRF. |
 | `/checkout/success` | `POST /payment/confirm-payment`, `GET /payment/orders/user/{user_id}` | Confirm with Stripe `session_id`. Poll orders as fallback. |
 | `/checkout/cancel` | None | Link back to the item. |
 
@@ -224,6 +230,9 @@ See ADMIN_NOTES.md
 - `discounted_price` appears only for a signed-in buyer with a negotiated offer.
 - Show `discounted_price ?? price` as the current price.
 - Never expect `min_price` in a response. Never request it.
+- Scope cached item responses to the signed-in user. `discounted_price` is buyer-private.
+  Clear the item cache when the user signs in, signs out, or changes.
+  Patch the cached entry when `data-discount` arrives. Do not refetch the full item for it.
 - Show a placeholder when an item has no image.
 
 ---
@@ -249,7 +258,7 @@ See ADMIN_NOTES.md
 - Do not send it on `GET`, `HEAD`, or `OPTIONS`.
 - `GET /auth/session` reissues the buyer CSRF cookie. Call it on boot.
 - `GET /admin/auth/session` reissues the admin CSRF cookie. Call it on boot.
-- If the admin token is missing, call `GET /admin/auth/csrf`.
+- `GET /admin/auth/csrf` requires an admin session. Use it only after login, not to bootstrap.
 - After admin login, call `GET /admin/auth/session` before the first mutation.
 
 ### Error handling
@@ -291,6 +300,23 @@ Handle these status codes:
 8. Logout calls `POST /auth/logout` with CSRF.
 9. The chat page requires a buyer session. Redirect to `/login?next=...`.
 10. Checkout return also requires a session. Show a login prompt when missing.
+11. Add a "Sign in with Google" link to `GET /auth/oauth/start` only if time allows.
+    The API owns the PKCE flow and `GET /auth/callback`.
+    Do not handle tokens in the app. The callback is a browser 302.
+
+### Email link landings
+
+Supabase emails land on pages the buyer app must serve:
+
+- Signup confirmation: `GET /auth/callback` 302s to `/confirm?status=confirmed`.
+- Recovery: `GET /auth/callback` 302s to `/reset-password` with a recovery session.
+  `POST /auth/password/reset` needs that session plus CSRF.
+  A normal login session gets `403` on reset. One reset per link.
+- Bad or expired links: the callback 302s to `/login?error=...` or `/login?error=link_invalid`.
+  Render a readable message. Link back to forgot-password.
+- Email change: the callback 302s to `/profile?status=email_updated`.
+  No profile page is planned. Redirect that query to `/` with a toast.
+- `POST /auth/password/forgot` always returns `{ sent: true }`. Never reveal whether the email exists.
 
 ### Admin
 
@@ -336,15 +362,21 @@ Handle these status codes:
 - The backend speaks the AI SDK v1 UI message stream.
 - Use `useChat` with `DefaultChatTransport`.
 - Point the transport to `POST /chat/stream`.
-- Send `{ user_id, message, item_id }` as JSON.
+- Send `{ user_id, message, item_id, language }` as JSON.
+- The endpoint also accepts `multipart/form-data` with up to 4 image files.
+  Add file upload only if time allows. The JSON path is enough for the PRD.
 - Send `credentials: 'include'` and `X-CSRF-Token`.
 - Handle these data parts:
   - `data-discount`: update the effective price and pay bar.
   - `data-cooldown-warning`: show a "slow down" notice.
   - `data-turn-timeout`: show a retry action.
-  - `error`: show a retry action.
-- `[[STATUS:...]]` is an internal progress token. Do not render it as text.
+  - `data-provider`: optional. Shows which LLM served the turn. Safe to ignore.
+- Handle the `error` frame: `{ "type": "error", "errorText": "..." }`. Show a retry action.
+- The stream ends with a `data: [DONE]` frame. The AI SDK consumes it for you.
+- `[[STATUS:...]]` is an internal progress token inside `text-delta` frames. Do not render it as text.
 - Use it as the "AI is working" label.
+- With `ai_enabled` false, the stream emits `start` then `finish` with no reply.
+  Do not show a pending AI reply. Show the "seller joined" state instead.
 - On stream finish, refetch the item and chat settings.
 - A `429` ends the turn immediately. Show a countdown from `Retry-After`.
 - The AI SDK version must match the stream protocol. Pin it and test on Day 2.
@@ -579,7 +611,7 @@ Do not split auth and SSE across different origins.
 3. Build Overview, Orders, Sellers, Items, Chats, and Users.
 4. Add payout, refund, ban, and AI toggle actions.
 5. Run the mobile layout check.
-6. Deploy all three Vercel projects with Jason.
+6. Deploy all three Vercel projects with Jerry.
 7. Verify cookies, CORS, SSE, Stripe redirect, and Telegram links.
 
 ---
@@ -679,7 +711,8 @@ Add `test:admin` and `lint:admin` if separate tasks are clearer.
 2. **Chat layout:** dedicated page or drawer. This plan uses a dedicated page.
 3. **Chat transport:** AI SDK or a small parser. This plan uses the AI SDK first.
 4. **Admin chat freshness:** polling every 10 to 15 seconds. Confirm the interval.
-5. **Buyer extra pages:** profile, orders, password reset. The PRD does not require them.
+5. **Buyer extra pages:** profile and orders. The PRD does not require them.
+   `/confirm` and `/reset-password` are required. Supabase email links land there.
 6. **Language switcher:** item fields only or full UI translation.
 7. **Image rendering:** plain `<img>` or `next/image` with a CDN remote pattern.
 

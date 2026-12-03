@@ -38,7 +38,7 @@ admin/
 ├─ lib/
 │  ├─ env.ts                         # Read and validate public env values
 │  ├─ api.ts                         # Admin fetch wrapper under /admin
-│  ├─ csrf.ts                        # Read csrf_token, refresh via /admin/auth/csrf
+│  ├─ csrf.ts                        # Read csrf_token. Refresh via /admin/auth/session
 │  ├─ errors.ts                      # Normalize FastAPI error shapes
 │  ├─ types.ts                       # Admin summary, order, seller, user, chat types
 │  ├─ auth.tsx                       # Admin session guard and login state
@@ -93,14 +93,22 @@ The guard can then run in middleware. See section 12.
 
 ### Admin response details
 
-- `GET /admin/summary` returns counts and totals. Render them as cards.
+- `GET /admin/summary` returns exactly: `users`, `sellers_total`, `conversations`,
+  `items_total`, `items_available`, `items_sold`, `orders_total`, `orders_pending`,
+  `orders_confirmed`, `orders_shipped`, `orders_delivered`, `payouts_pending`,
+  `payouts_paid`, `sales_total`. Render them as cards.
 - `GET /admin/orders` returns full order rows plus `buyer_email`.
 - Order status values: `pending_info`, `confirmed`, `shipped`, `delivered`, `cancelled`, `refunded`.
+- Only a transition into `delivered` notifies the buyer and stamps `delivered_at`.
+  Re-saving the same status sends nothing. Do not promise a re-notify.
 - Payout body is `{ "status": "paid" }` or `{ "status": "pending" }`.
 - Refund uses the **item id**, not the order id.
-- `GET /admin/items` returns `image_path` with resolved URLs.
+- `GET /admin/items` returns `image_path` with resolved URLs. It also returns `min_price`.
+  Admins may see the floor. Never copy this type into the buyer app.
 - `GET /admin/users` returns `id`, `email`, `display_name`, `avatar_url`, `is_banned`, `ai_enabled`, `created_at`.
-- `GET /admin/chats` returns summary rows with `last_message`, `last_role`, `message_count`, and `ai_enabled`.
+- `GET /admin/chats` returns one row per conversation: `user_id`, `display_name`,
+  `avatar_url`, `email`, `created_at`, `is_banned`, `message_count`, `last_message`
+  (100 chars), `last_role`, `ai_enabled`, `last_activity`. Poll it for freshness.
 - `GET /admin/chats/{user_id}` returns `{ user_id, messages }`. Messages have `role`, `content`, and `source`.
 - The backend rejects self-ban and admin-ban. Show the API error.
 
