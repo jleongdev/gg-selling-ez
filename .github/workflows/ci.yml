@@ -10,15 +10,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  backend-lint:
-    name: Backend Ruff Check
+  backend:
+    name: Backend (ruff, pytest, migrations)
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: backend
+    services:
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    env:
+      ENV: test
+      REDIS_URL: redis://localhost:6379/0
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
@@ -26,8 +32,54 @@ jobs:
           enable-cache: true
           python-version: "3.12"
 
-      - name: Install dev dependencies
-        run: uv sync --frozen --only-group dev
+      - name: Install dependencies
+        run: uv sync --frozen
 
-      - name: Run ruff check
+      - name: Ruff
         run: uv run ruff check .
+
+      - name: Pytest
+        run: uv run pytest
+
+      - name: Validate migrations
+        run: uv run python scripts/validate_migrations.py
+
+  web:
+    name: ${{ matrix.app }} (lint, typecheck, build)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [frontend, admin]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for package.json
+        id: check
+        run: |
+          if [ -f package.json ]; then echo "exists=true" >> "$GITHUB_OUTPUT"
+          else echo "exists=false" >> "$GITHUB_OUTPUT"; echo "No package.json in ${{ matrix.app }} yet, skipping"; fi
+
+      - uses: oven-sh/setup-bun@v2
+        if: steps.check.outputs.exists == 'true'
+
+      - name: Install
+        if: steps.check.outputs.exists == 'true'
+        run: bun install --frozen-lockfile
+
+      - name: Lint
+        if: steps.check.outputs.exists == 'true'
+        run: bun run lint
+
+      - name: Typecheck
+        if: steps.check.outputs.exists == 'true'
+        run: bun run typecheck
+
+      - name: Build
+        if: steps.check.outputs.exists == 'true'
+        env:
+          NEXT_PUBLIC_API_URL: https://api.gg-selling-ez.app
+        run: bun run build
