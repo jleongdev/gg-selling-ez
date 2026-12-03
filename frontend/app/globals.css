@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cream: #ede0d4;
+  --color-sand: #e6ccb2;
+  --color-tan: #ddb892;
+  --color-mocha: #b08969;
+  --color-bark: #9c6644;
+  --color-coffee: #7f5539;
+  --color-ink: #221712;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+/* One flat theme: no rounded corners anywhere. */
+* {
+  border-radius: 0 !important;
+}
+
+body {
+  background-color: var(--color-cream);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+/* Buttons and inputs share one simple, square look.
+   Text stays high-contrast: cream on coffee, ink on light. */
+.btn-primary {
+  background-color: var(--color-coffee);
+  color: var(--color-cream);
+  border: 1px solid var(--color-coffee);
+  padding: 0.5rem 1.25rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--color-bark);
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background-color: transparent;
+  color: var(--color-ink);
+  border: 1px solid var(--color-coffee);
+  padding: 0.5rem 1.25rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--color-sand);
+}
+
+.input-base {
+  background-color: #fffdf9;
+  border: 1px solid var(--color-tan);
+  color: var(--color-ink);
+  padding: 0.5rem 0.75rem;
+  width: 100%;
+}
+
+.input-base::placeholder {
+  color: var(--color-mocha);
+}
+
+.input-base:focus {
+  outline: 2px solid var(--color-bark);
+  outline-offset: -1px;
+}
