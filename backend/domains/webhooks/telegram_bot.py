@@ -104,13 +104,14 @@ async def _handle_start(chat_id: int, telegram_id: int, username: str | None, di
         if _onboarding_complete(seller):
             await _show_menu(chat_id, telegram_id)
             return
-        # First contact or expired state with an incomplete seller: register
-        # (upsert is idempotent) and start or resume onboarding.
-        SellerService.upsert_telegram_seller(telegram_id, username=username, display_name=display_name)
-        state = {"step": "phone", "phone": None, "email": None}
+        # New seller (SPEC-082): conversational consent instead of a
+        # pre-emptive upsert. The seller row is created only when they agree
+        # and their contact details validate.
+        state = {"step": "consent", "telegram_id": telegram_id, "username": username, "name": None, "phone": None}
         await set_state(chat_id, state)
-        await _send(chat_id, "Welcome to gg-selling-ez! Let me set you up as a seller.")
-        await _send(chat_id, _phone_prompt(), _keyboard(_SKIP_ROW))
+        from domains.webhooks.telegram_listing import _CONSENT_PROMPT
+
+        await _send(chat_id, _CONSENT_PROMPT)
         return
 
     # Incomplete onboarding with live state: resume at the saved step.
@@ -139,11 +140,26 @@ async def _complete_onboarding(chat_id: int, telegram_id: int, state: dict) -> N
 
 async def _handle_text(chat_id: int, telegram_id: int, text: str) -> None:
     state = await get_state(chat_id)
-    if state is None or state.get("step") == "done":
-        await _handle_start(chat_id, telegram_id, None, None)
-        return
+    if state is None or state.get("step") in (None, "done", "menu"):
+        # No live conversation (SPEC-082): free text after a cleared state is
+        # treated as a consent answer so "Okay I want to register" works
+        # without resending /start. Otherwise start the consent flow.
+        if state is None and not text.startswith("/"):
+            state = {"step": "consent", "telegram_id": telegram_id, "username": None, "name": None, "phone": None}
+            await set_state(chat_id, state)
+        else:
+            await _handle_start(chat_id, telegram_id, None, None)
+            return
 
     step = state.get("step")
+
+    # SPEC-082 conversational flow steps route through the listing graph.
+    if step in ("consent", "contact", "photos", "review", "min_price"):
+        from domains.webhooks.telegram_listing import run_listing_step
+
+        await run_listing_step(chat_id, telegram_id, state, text)
+        return
+
     if step == "phone":
         digits = sum(ch.isdigit() for ch in text)
         if not _PHONE_RE.match(text.strip()) or digits < 7:
@@ -152,6 +168,8 @@ async def _handle_text(chat_id: int, telegram_id: int, text: str) -> None:
         state["phone"] = text.strip()
         state["step"] = "email"
         await set_state(chat_id, state)
+        # Persist the phone as soon as it is collected (fail-closed contract).
+        SellerService.update_seller_contact(telegram_id, phone=state["phone"])
         await _send(chat_id, _email_prompt(), _keyboard(_SKIP_ROW))
         return
 
@@ -178,10 +196,23 @@ async def _handle_callback(chat_id: int, telegram_id: int, data: str) -> None:
             await _complete_onboarding(chat_id, telegram_id, state)
         return
 
-    # Day 2 / Day 3 placeholders.
+    # Day 2 (SPEC-082): Create Listing starts the real AI listing workflow.
     if data == "menu:create":
-        await _send(chat_id, "Photo listing is coming soon. Watch this space!")
-    elif data in ("menu:status", "menu:edit", "menu:delete"):
+        state = {
+            "step": "photos",
+            "telegram_id": telegram_id,
+            "name": None,
+            "phone": None,
+            "photos": [],
+            "captions": [],
+        }
+        await set_state(chat_id, state)
+        from domains.webhooks.telegram_listing import _PHOTOS_PROMPT
+
+        await _send(chat_id, _PHOTOS_PROMPT)
+        return
+
+    if data in ("menu:status", "menu:edit", "menu:delete"):
         await _send(chat_id, "Listing management is coming soon. Watch this space!")
 
 
@@ -214,6 +245,20 @@ async def process_update(update: dict) -> None:
             return
         telegram_id = from_user.get("id") or chat_id
 
+        # SPEC-082 listing flow: photos and listing-step callbacks route into
+        # the listing module when the chat is in that flow.
+        state = await get_state(chat_id)
+
+        if message.get("photo"):
+            if state and state.get("step") == "photos":
+                from domains.webhooks.telegram_listing import handle_photo_message
+
+                await handle_photo_message(chat_id, telegram_id, state, message)
+            else:
+                await _send(chat_id, "Tap Create Listing in the menu first, then send your item photos.")
+            await mark_update_done(update_id)
+            return
+
         text = message.get("text")
         if text and text.startswith("/start"):
             await _handle_start(
@@ -225,7 +270,13 @@ async def process_update(update: dict) -> None:
         elif text:
             await _handle_text(chat_id, telegram_id, text)
         elif callback.get("data"):
-            await _handle_callback(chat_id, telegram_id, callback["data"])
+            handled = False
+            if state and state.get("step") in ("photos", "review", "min_price"):
+                from domains.webhooks.telegram_listing import handle_callback
+
+                handled = await handle_callback(chat_id, telegram_id, state, callback["data"])
+            if not handled:
+                await _handle_callback(chat_id, telegram_id, callback["data"])
 
         await mark_update_done(update_id)
     except Exception:
