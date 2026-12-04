@@ -2161,6 +2161,26 @@
         }
       }
     },
+    "/webhooks/telegram": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Telegram Webhook",
+        "description": "Receive Telegram updates.\n\nReturns 200 only after the update is fully processed (no untracked\nbackground work — Vercel serverless freezes the function after the\nresponse). Returns 500 on processing failure so Telegram retries, and 400\non any secret mismatch.",
+        "operationId": "telegram_webhook_webhooks_telegram_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/": {
       "get": {
         "summary": "Root",
