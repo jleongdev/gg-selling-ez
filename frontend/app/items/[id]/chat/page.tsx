@@ -1,0 +1,565 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { MessageContent } from "@/components/chat/message-content";
+import { useItem } from "@/hooks/use-item";
+import { useAuth } from "@/lib/auth-context";
+import {
+  getChatHistory,
+  getChatSettings,
+  markRead,
+  sendTyping,
+  startCheckout,
+  type ChatMessage,
+} from "@/lib/chat";
+import { streamChat } from "@/lib/chat-stream";
+import { API_URL } from "@/lib/env";
+import { ApiError } from "@/lib/errors";
+import { formatMYR } from "@/lib/format";
+import { effectivePrice, isSold, localizedItem, parseImages } from "@/lib/items";
+
+interface Message {
+  id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+}
+
+let messageSeq = 0;
+function nextId(): string {
+  messageSeq += 1;
+  return `m${messageSeq}`;
+}
+
+// History rows are {role, content, source}; the console writes seller replies
+// as role "ai" + source "admin", so both render as the assistant.
+function toMessage(row: ChatMessage): Message {
+  const role =
+    row.role === "human" ? "user" : row.role === "system" ? "system" : "assistant";
+  return { id: nextId(), role, content: row.content };
+}
+
+interface SSEEvent {
+  type?: string;
+  message?: string;
+  role?: string;
+  source?: string;
+  notify?: boolean;
+}
+
+const HISTORY_PAGE = 20;
+const TYPING_THROTTLE_MS = 3000;
+
+export default function ChatPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const itemId = decodeURIComponent(
+    (params as unknown as { id?: string })?.id ?? "",
+  );
+  const { data: item, isPending: itemPending, isError: itemError, error: itemErrorObj } =
+    useItem(itemId);
+  const { user, loading: authLoading } = useAuth();
+
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextOffset, setNextOffset] = useState(0);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [statusLabel, setStatusLabel] = useState("");
+  const [errorText, setErrorText] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+  const [discountedPrice, setDiscountedPrice] = useState<number | null>(null);
+  const [aiEnabled, setAiEnabled] = useState(true);
+  const [checkoutPending, setCheckoutPending] = useState(false);
+  const [sellerTyping, setSellerTyping] = useState(false);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const streamAbort = useRef<AbortController | null>(null);
+  const historyLoaded = useRef(false);
+  const renderedContents = useRef<Set<string>>(new Set());
+  // The backend also broadcasts the finished reply on the notification stream,
+  // just before it closes the chat stream. Track the live text so that frame is
+  // recognised as already on screen instead of appending a second bubble.
+  const streamingReplyActive = useRef(false);
+  const streamingReplyText = useRef("");
+  const lastTypingPing = useRef(0);
+  const typingTimer = useRef<number | null>(null);
+
+  const userId = user?.id ?? null;
+  const itemUuid = item?.item_id ?? item?.id ?? itemId;
+
+  const remember = useCallback((content: string) => {
+    if (content) renderedContents.current.add(content);
+  }, []);
+
+  // --- History -------------------------------------------------------------
+  useEffect(() => {
+    if (!userId || !item || historyLoaded.current) return;
+    historyLoaded.current = true;
+    let cancelled = false;
+
+    getChatHistory(userId, HISTORY_PAGE, 0)
+      .then((page) => {
+        if (cancelled) return;
+        const mapped = page.messages.map(toMessage);
+        mapped.forEach((m) => remember(m.content));
+        setMessages(mapped);
+        setHasMore(page.has_more);
+        setNextOffset(page.next_offset);
+        void markRead(userId).catch(() => undefined);
+      })
+      .catch(() => {
+        if (!cancelled) historyLoaded.current = false;
+      });
+
+    getChatSettings(userId)
+      .then((settings) => {
+        if (!cancelled) setAiEnabled(settings.ai_enabled);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, item, remember]);
+
+  // --- Live notifications (new messages, typing) ---------------------------
+  useEffect(() => {
+    if (!userId) return;
+
+    const source = new EventSource(`${API_URL}/chat/notifications/stream`, {
+      withCredentials: true,
+    });
+
+    source.addEventListener("message", (event) => {
+      let payload: SSEEvent;
+      try {
+        payload = JSON.parse((event as MessageEvent).data) as SSEEvent;
+      } catch {
+        return;
+      }
+
+      if (payload.type === "typing") {
+        // The buyer's own ping echoes back with role "customer"; ignore it.
+        if (payload.role && payload.role !== "customer") {
+          setSellerTyping(true);
+          if (typingTimer.current) window.clearTimeout(typingTimer.current);
+          typingTimer.current = window.setTimeout(
+            () => setSellerTyping(false),
+            4000,
+          );
+        }
+        return;
+      }
+
+      if (payload.type !== "new_message" || !payload.message) return;
+      // Our own message echoes with source "human"; the reply we streamed is
+      // delivered again on this channel — both are already on screen.
+      if (payload.source === "human") return;
+      if (renderedContents.current.has(payload.message)) return;
+
+      // The backend broadcasts the finished AI reply here before it closes the
+      // chat stream, so the same text is still arriving as text-deltas. Claim
+      // it as rendered instead of adding a second copy.
+      const text = payload.message;
+      const live = streamingReplyText.current.trim();
+      if (
+        payload.source === "ai" &&
+        streamingReplyActive.current &&
+        live &&
+        (text.trim() === live || text.trim().startsWith(live))
+      ) {
+        remember(text);
+        return;
+      }
+
+      remember(payload.message);
+      setMessages((current) => [
+        ...current,
+        {
+          id: nextId(),
+          role: payload.role === "system" ? "system" : "assistant",
+          content: payload.message as string,
+        },
+      ]);
+      void markRead(userId).catch(() => undefined);
+    });
+
+    return () => {
+      source.close();
+      if (typingTimer.current) window.clearTimeout(typingTimer.current);
+    };
+  }, [userId, remember]);
+
+  // --- Cooldown countdown --------------------------------------------------
+  const cooling = cooldown > 0;
+  useEffect(() => {
+    if (!cooling) return;
+    const timer = setInterval(() => {
+      setCooldown((seconds) => (seconds > 0 ? seconds - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooling]);
+
+  // --- Scroll to bottom on new content ------------------------------------
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [messages, statusLabel, sellerTyping]);
+
+  // --- Abort in-flight stream on unmount ----------------------------------
+  useEffect(() => {
+    return () => {
+      streamAbort.current?.abort();
+    };
+  }, []);
+
+  const onDraftChange = useCallback(
+    (value: string) => {
+      setDraft(value);
+      if (!userId) return;
+      const now = Date.now();
+      if (now - lastTypingPing.current < TYPING_THROTTLE_MS) return;
+      lastTypingPing.current = now;
+      void sendTyping(userId).catch(() => undefined);
+    },
+    [userId],
+  );
+
+  async function onSend(event?: FormEvent) {
+    event?.preventDefault();
+    const text = draft.trim();
+    if (!text || !userId || !item || sending || cooldown > 0) return;
+
+    setDraft("");
+    setErrorText("");
+    setStatusLabel("");
+
+    const assistantId = nextId();
+    setMessages((current) => [
+      ...current,
+      { id: nextId(), role: "user", content: text },
+      { id: assistantId, role: "assistant", content: "" },
+    ]);
+    setSending(true);
+    streamingReplyActive.current = true;
+    streamingReplyText.current = "";
+
+    const controller = new AbortController();
+    streamAbort.current = controller;
+    let collected = "";
+
+    try {
+      await streamChat(
+        { userId, message: text, itemId: itemUuid },
+        {
+          onTextDelta: (delta) => {
+            collected += delta;
+            streamingReplyText.current = collected;
+            setMessages((current) =>
+              current.map((message) =>
+                message.id === assistantId
+                  ? { ...message, content: message.content + delta }
+                  : message,
+              ),
+            );
+          },
+          onStatus: (status) => setStatusLabel(status),
+          onDiscount: (price) => setDiscountedPrice(price),
+          onError: (message) => setErrorText(message),
+          onTurnTimeout: () =>
+            setErrorText("The AI ran out of time on that reply. Try again."),
+        },
+        controller.signal,
+      );
+    } catch (caught) {
+      if (caught instanceof ApiError) {
+        if (caught.status === 401) {
+          setErrorText("Your session ended. Please sign in again.");
+        } else if (caught.status === 429) {
+          setCooldown(caught.retryAfterSeconds ?? 30);
+          setErrorText(
+            caught.retryAfterSeconds
+              ? `Too many messages — try again in ${caught.retryAfterSeconds}s.`
+              : "Too many messages. Please wait a moment.",
+          );
+        } else {
+          setErrorText(caught.message);
+        }
+      } else if ((caught as Error)?.name !== "AbortError") {
+        setErrorText("The server is unreachable. Please try again.");
+      }
+    } finally {
+      streamingReplyActive.current = false;
+      streamingReplyText.current = "";
+      if (collected) remember(collected);
+      if (!collected) {
+        // No text arrived (error, cooldown, or AI paused): drop the empty bubble.
+        setMessages((current) =>
+          current.filter((message) => message.id !== assistantId),
+        );
+      }
+      setSending(false);
+      setStatusLabel("");
+      streamAbort.current = null;
+      void markRead(userId).catch(() => undefined);
+    }
+  }
+
+  async function onLoadOlder() {
+    if (!userId || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const page = await getChatHistory(userId, HISTORY_PAGE, nextOffset);
+      const mapped = page.messages.map(toMessage);
+      mapped.forEach((m) => remember(m.content));
+      setMessages((current) => [...mapped, ...current]);
+      setHasMore(page.has_more);
+      setNextOffset(page.next_offset);
+    } catch {
+      setErrorText("Could not load older messages.");
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  async function onCheckout() {
+    if (checkoutPending) return;
+    setCheckoutPending(true);
+    setErrorText("");
+    try {
+      const { checkout_url } = await startCheckout(itemUuid);
+      window.location.href = checkout_url;
+    } catch (caught) {
+      if (caught instanceof ApiError) {
+        setErrorText(
+          caught.status === 409
+            ? "This item is no longer available."
+            : caught.message,
+        );
+      } else {
+        setErrorText("Could not start checkout. Please try again.");
+      }
+      setCheckoutPending(false);
+    }
+  }
+
+  // --- Guards --------------------------------------------------------------
+  if (itemPending || authLoading) {
+    return <p className="text-ink">Loading chat…</p>;
+  }
+
+  if (itemError || !item) {
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-ink">
+          {itemErrorObj instanceof ApiError
+            ? itemErrorObj.message
+            : "This item could not be loaded."}
+        </p>
+        <Link href="/browse" className="text-sm font-medium text-coffee underline">
+          &larr; Back to catalog
+        </Link>
+      </div>
+    );
+  }
+
+  if (!user) {
+    const next = `/items/${itemId}/chat`;
+    return (
+      <div className="mx-auto max-w-md py-12">
+        <h1 className="text-2xl font-bold text-ink">Sign in to negotiate</h1>
+        <p className="mt-2 text-sm text-coffee">
+          The AI seller needs to know who it is talking to. Sign in or create an
+          account to chat about this item.
+        </p>
+        <div className="mt-6 flex gap-3">
+          <Link
+            href={`/login?next=${encodeURIComponent(next)}`}
+            className="btn-primary px-5 py-2 font-semibold"
+          >
+            Sign in
+          </Link>
+          <Link href="/register" className="btn-secondary px-5 py-2 font-semibold">
+            Register
+          </Link>
+        </div>
+        <Link
+          href={`/items/${itemId}`}
+          className="mt-6 inline-block text-sm font-medium text-coffee underline"
+        >
+          &larr; Back to item
+        </Link>
+      </div>
+    );
+  }
+
+  const localized = localizedItem(item, "en");
+  const [cover] = parseImages(item);
+  const sold = isSold(item);
+  const currentPrice = discountedPrice ?? effectivePrice(item);
+  const canSend = !sending && cooldown === 0 && draft.trim().length > 0;
+
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-4">
+      <div className="flex items-center justify-between gap-3">
+        <Link
+          href={`/items/${item.item_id}`}
+          className="text-sm font-medium text-coffee underline hover:text-ink"
+        >
+          &larr; Back to item
+        </Link>
+        {!aiEnabled && (
+          <span className="border border-coffee bg-sand px-2 py-1 text-xs font-semibold text-ink">
+            A human seller has taken over
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-3 border border-tan bg-sand p-3">
+        <div className="h-16 w-16 shrink-0 overflow-hidden border border-tan bg-cream">
+          {cover ? (
+            <img src={cover} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-xs text-coffee">
+              No photo
+            </div>
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-bold text-ink">{localized.name}</h1>
+          <p className="text-sm text-coffee">
+            Listed {formatMYR(item.price)} · negotiating with the AI seller
+          </p>
+        </div>
+        <div className="text-right">
+          <div className="text-xs font-semibold uppercase tracking-wide text-coffee">
+            Current price
+          </div>
+          <div className="text-lg font-bold text-ink">{formatMYR(currentPrice)}</div>
+        </div>
+      </div>
+
+      <div
+        ref={scrollRef}
+        className="h-[55vh] overflow-y-auto border border-tan bg-cream p-4"
+      >
+        {hasMore && (
+          <div className="mb-3 text-center">
+            <button
+              type="button"
+              onClick={onLoadOlder}
+              disabled={loadingOlder}
+              className="btn-secondary px-3 py-1 text-xs font-semibold"
+            >
+              {loadingOlder ? "Loading…" : "Load older messages"}
+            </button>
+          </div>
+        )}
+
+        {messages.length === 0 && !sending && (
+          <p className="border border-tan bg-sand px-4 py-3 text-sm text-ink">
+            Ask the AI seller anything about this item, or send an offer. It
+            replies in English, Malay or Chinese.
+          </p>
+        )}
+
+        <ul className="flex flex-col gap-3">
+          {messages.map((message) =>
+            message.role === "system" ? (
+              <li
+                key={message.id}
+                className="mx-auto max-w-[90%] text-center text-xs font-semibold text-coffee"
+              >
+                — {message.content} —
+              </li>
+            ) : (
+              <li
+                key={message.id}
+                className={`max-w-[85%] border px-3 py-2 text-sm ${
+                  message.role === "user"
+                    ? "ml-auto border-coffee bg-coffee text-cream"
+                    : "border-tan bg-sand text-ink"
+                }`}
+              >
+                <div className="mb-1 text-xs font-semibold uppercase tracking-wide opacity-80">
+                  {message.role === "user" ? "You" : "AI seller"}
+                </div>
+                <MessageContent content={message.content || (sending ? "…" : "")} />
+              </li>
+            ),
+          )}
+
+          {sending && (
+            <li className="max-w-[85%] border border-tan bg-sand px-3 py-2 text-sm text-ink">
+              <span className="text-coffee">
+                {statusLabel || "AI cooking..."}
+              </span>
+            </li>
+          )}
+
+          {sellerTyping && !sending && (
+            <li className="max-w-[85%] border border-tan bg-sand px-3 py-2 text-sm text-coffee">
+              Seller is typing…
+            </li>
+          )}
+        </ul>
+      </div>
+
+      {errorText && (
+        <p
+          role="alert"
+          className="border border-bark bg-sand px-4 py-2 text-sm font-medium text-ink"
+        >
+          {errorText}
+        </p>
+      )}
+
+      {(discountedPrice !== null || sold) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-coffee bg-sand px-4 py-3">
+          <p className="text-sm font-semibold text-ink">
+            {sold
+              ? "This item is sold — negotiation is closed."
+              : `Agreed price: ${formatMYR(currentPrice)}`}
+          </p>
+          {!sold && (
+            <button
+              type="button"
+              onClick={onCheckout}
+              disabled={checkoutPending}
+              className="btn-primary px-4 py-2 text-sm font-semibold"
+            >
+              {checkoutPending ? "Starting…" : `Pay ${formatMYR(currentPrice)}`}
+            </button>
+          )}
+        </div>
+      )}
+
+      <form onSubmit={onSend} className="flex gap-2">
+        <input
+          className="input-base flex-1"
+          value={draft}
+          placeholder={
+            sold
+              ? "This item is sold"
+              : cooldown > 0
+                ? `Wait ${cooldown}s before the next message`
+                : "Send a message or an offer, e.g. 40"
+          }
+          onChange={(event) => onDraftChange(event.target.value)}
+          disabled={sending || sold || cooldown > 0}
+        />
+        <button
+          type="submit"
+          className="btn-primary px-5 py-2 font-semibold"
+          disabled={!canSend || sold}
+        >
+          Send
+        </button>
+      </form>
+    </div>
+  );
+}

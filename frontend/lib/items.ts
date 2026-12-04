@@ -57,5 +57,5 @@ export function effectivePrice(item: Item): number {
 }
 
 export function isSold(item: Item): boolean {
-  return item.status !== "available";
+  return String(item.status ?? "").trim().toLowerCase() === "sold";
 }

@@ -7,6 +7,7 @@
 - **API contract:** [`docs/api/openapi.json`](../docs/api/openapi.json) and `http://localhost:8000/docs`.
 
 ---
+## TODO: integrate with backend (auth, items)
 
 ## 1. Goal
 

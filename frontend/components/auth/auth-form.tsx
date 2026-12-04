@@ -1,20 +1,55 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { signIn, signUp } from "@/lib/auth";
+import { login, register } from "@/lib/auth";
+import { useAuth } from "@/lib/auth-context";
+import { ApiError } from "@/lib/errors";
+import { Turnstile } from "./turnstile";
 
 type Mode = "login" | "register";
 
-export function AuthForm({ mode }: { mode: Mode }) {
+// Map the backend's status codes onto wording a buyer can act on.
+// (backend/domains/identity/auth_routes.py)
+function authErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    switch (error.status) {
+      case 401:
+        return "Invalid email or password.";
+      case 400:
+        return error.message || "Could not complete that request.";
+      case 403:
+        return error.message || "This request was blocked. Please try again.";
+      case 429:
+        return error.message || "Too many attempts. Please wait a few minutes.";
+      default:
+        return error.message || "Something went wrong. Please try again.";
+    }
+  }
+  return "The server is unreachable. Please try again.";
+}
+
+export function AuthForm({
+  mode,
+  nextPath = "/browse",
+}: {
+  mode: Mode;
+  nextPath?: string;
+}) {
   const router = useRouter();
+  const { refresh } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [registered, setRegistered] = useState(false);
+
+  const onTurnstileToken = useCallback((token: string) => {
+    setTurnstileToken(token);
+  }, []);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -36,20 +71,16 @@ export function AuthForm({ mode }: { mode: Mode }) {
     setPending(true);
     try {
       if (mode === "login") {
-        const result = await signIn(email, password);
-        if (result.ok) {
-          router.push("/browse");
-          return;
-        }
-        setError("Sign in failed. Check your email and password.");
-      } else {
-        const result = await signUp(email, password);
-        if (result.ok) {
-          setRegistered(true);
-          return;
-        }
-        setError("Registration failed. Please try again.");
+        await login(email.trim(), password, turnstileToken);
+        await refresh(); // header and cache follow the new identity
+        router.push(nextPath);
+        return;
       }
+
+      await register(email.trim(), password, turnstileToken);
+      setRegistered(true);
+    } catch (caught) {
+      setError(authErrorMessage(caught));
     } finally {
       setPending(false);
     }
@@ -58,9 +89,10 @@ export function AuthForm({ mode }: { mode: Mode }) {
   if (registered) {
     return (
       <div className="border border-tan bg-sand p-6">
-        <h2 className="text-lg font-bold text-ink">Account created</h2>
+        <h2 className="text-lg font-bold text-ink">Check your email</h2>
         <p className="mt-2 text-sm text-coffee">
-          Check your email for a confirmation link, then sign in.
+          We sent a confirmation link to{" "}
+          <strong className="text-ink">{email}</strong>. Open it, then sign in.
         </p>
         <Link
           href="/login"
@@ -75,7 +107,10 @@ export function AuthForm({ mode }: { mode: Mode }) {
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
       {error && (
-        <p className="border border-bark bg-sand px-3 py-2 text-sm font-medium text-ink">
+        <p
+          role="alert"
+          className="border border-bark bg-sand px-3 py-2 text-sm font-medium text-ink"
+        >
           {error}
         </p>
       )}
@@ -106,6 +141,17 @@ export function AuthForm({ mode }: { mode: Mode }) {
         />
       </label>
 
+      {mode === "login" && (
+        <div className="text-sm">
+          <Link
+            href="/forgot-password"
+            className="font-medium text-coffee underline hover:text-ink"
+          >
+            Forgot your password?
+          </Link>
+        </div>
+      )}
+
       {mode === "register" && (
         <label>
           <span className="mb-1 block text-sm font-semibold text-ink">
@@ -122,6 +168,8 @@ export function AuthForm({ mode }: { mode: Mode }) {
           />
         </label>
       )}
+
+      <Turnstile onToken={onTurnstileToken} />
 
       <button
         type="submit"
