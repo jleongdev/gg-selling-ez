@@ -381,7 +381,8 @@ async def test_day2_day3_buttons_send_placeholder(client, mock_send, mock_seller
         "updated_at": "2026-12-02T01:00:00Z",
     }
     mock_catalog_service.list_items_by_seller.return_value = [{"id": "i1", "name": "Old Phone"}]
-    # Seller taps Check Status (Day 3 feature).
+    # SPEC-083 replaced the placeholder: Check Status now lists the
+    # seller's items (documented Day 1 -> Day 3 contract change).
     await _post_webhook(
         client,
         {
@@ -390,7 +391,7 @@ async def test_day2_day3_buttons_send_placeholder(client, mock_send, mock_seller
         },
     )
     texts = " ".join(str(c.args) for c in mock_send.await_args_list)
-    assert "soon" in texts.lower() or "not available" in texts.lower()
+    assert "Your listings" in texts  # real status output, no placeholder
 
 
 # ---------------------------------------------------------------------------

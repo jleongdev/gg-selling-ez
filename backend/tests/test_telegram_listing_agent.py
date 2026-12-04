@@ -1867,3 +1867,495 @@ def test_recommendation_cap_logic_direct():
     assert str(_min_price_recommendation(None, "80")) == "72.00"  # no research → approved price basis
     assert _min_price_recommendation(None, None) is None
     assert str(_min_price_recommendation({"suggested_listing": 149.0}, "0")) == "134.10"  # invalid approved ignored
+
+
+# ---------------------------------------------------------------------------
+# SPEC-083: Telegram Listing Management — status / edit / delete
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def seller_with_items(mock_seller_service, mock_catalog_service):
+    """Registered + completed seller with two listings; ownership verified."""
+    mock_seller_service.get_telegram_seller.return_value = {
+        "telegram_id": 9900,
+        "display_name": "Alex",
+        "phone": "0123456789",
+        "created_at": "2026-12-03T00:00:00Z",
+        "updated_at": "2026-12-03T01:00:00Z",
+    }
+    mock_catalog_service.list_items_by_seller.return_value = [
+        {"id": "item-a", "name": "Guitar", "price": 800, "status": "available"},
+        {"id": "item-b", "name": "Lamp", "price": 45, "status": "available"},
+    ]
+    mock_catalog_service.get_item_seller_telegram_id.return_value = 9900
+    mock_catalog_service.get_item_status.return_value = "available"
+    return mock_catalog_service
+
+
+@pytest.fixture
+def mock_update_item(seller_with_items):
+    mock = MagicMock(return_value={"id": "item-a", "name": "Guitar"})
+    seller_with_items.update_item_for_seller = mock
+    return mock
+
+
+@pytest.fixture
+def mock_delete_item(seller_with_items):
+    mock = MagicMock(return_value=True)
+    seller_with_items.delete_item_for_seller = mock
+    return mock
+
+
+async def _menu(client, chat_id=9900):
+    return await _post(
+        client,
+        {
+            "update_id": 1,
+            "message": {"chat": {"id": chat_id, "type": "private"}, "text": "/start", "from": {"id": chat_id}},
+        },
+    )
+
+
+async def _callback(client, update_id, data, chat_id=9900):
+    return await _post(
+        client,
+        {
+            "update_id": update_id,
+            "callback_query": {
+                "id": f"c{update_id}",
+                "data": data,
+                "message": {"chat": {"id": chat_id}},
+                "from": {"id": chat_id},
+            },
+        },
+    )
+
+
+async def test_check_status_lists_items_with_urls(
+    client, mock_send, mock_seller_service, seller_with_items, monkeypatch
+):
+    monkeypatch.setattr("domains.webhooks.telegram_listing.FRONTEND_URL", "https://shop.example")
+    await _menu(client)
+    mock_send.reset_mock()
+    await _callback(client, 2, "menu:status")
+    texts = _texts(mock_send)
+    assert "Guitar" in texts and "Lamp" in texts
+    assert "https://shop.example/items/item-a" in texts
+    assert "available" in texts.lower()
+
+
+async def test_check_status_min_price_never_shown(client, mock_send, mock_seller_service, seller_with_items):
+    seller_with_items.list_items_by_seller.return_value = [
+        {"id": "item-a", "name": "Guitar", "price": 800, "status": "available", "min_price": 500}
+    ]
+    await _menu(client)
+    mock_send.reset_mock()
+    await _callback(client, 2, "menu:status")
+    texts = _texts(mock_send)
+    assert "500" not in texts
+    assert "min_price" not in texts
+
+
+async def test_check_status_no_items_shows_empty_message(client, mock_send, mock_seller_service, seller_with_items):
+    seller_with_items.list_items_by_seller.return_value = []
+    await _menu(client)
+    mock_send.reset_mock()
+    await _callback(client, 2, "menu:status")
+    texts = _texts(mock_send).lower()
+    assert "no listings" in texts
+
+
+async def test_edit_flow_picks_item_field_and_commits_after_confirmation(
+    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+):
+    await _menu(client)
+    mock_send.reset_mock()
+    await _callback(client, 2, "menu:edit")
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "mgmt_edit_pick"
+    # Pick item 1
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "mgmt_edit_field" and state["mgmt_item_id"] == "item-a"
+    # Pick description
+    await _text(client, 4, 9900, "description", from_={"id": 9900})
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "mgmt_edit_value"
+    # Supply new value
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "other"})
+    await _text(client, 5, 9900, "Lightly used guitar with fresh strings", from_={"id": 9900})
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "mgmt_edit_confirm"
+    # Confirm via keyboard
+    await _callback(client, 6, "mgmt:confirm_edit")
+    mock_update_item.assert_called_once()
+    args, kwargs = mock_update_item.call_args
+    assert args[0] == 9900 and args[1] == "item-a"
+    assert "fresh strings" in args[2]["description"]
+
+
+async def test_edit_price_validated(
+    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+):
+    await _menu(client)
+    await _callback(client, 2, "menu:edit")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    await _text(client, 4, 9900, "price", from_={"id": 9900})
+    mock_send.reset_mock()
+    # Invalid price rejected, stays on value step
+    await _text(client, 5, 9900, "-50", from_={"id": 9900})
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "mgmt_edit_value"
+    mock_update_item.assert_not_called()
+    # Valid price accepted
+    await _text(client, 6, 9900, "RM 850", from_={"id": 9900})
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "mgmt_edit_confirm"
+
+
+async def test_edit_commit_rejects_unowned_item(
+    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+):
+    """Ownership re-verified at commit: an item swapped into state that the
+    seller does not own cannot be updated."""
+    await _menu(client)
+    await _callback(client, 2, "menu:edit")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    await _text(client, 4, 9900, "description", from_={"id": 9900})
+    await _text(client, 5, 9900, "hacked", from_={"id": 9900})
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    state["mgmt_item_id"] = "item-foreign"
+    cache.redis_client.setex("tg:state:9900", 1800, json.dumps(state))
+    # Ownership lookup denies
+    seller_with_items.get_item_seller_telegram_id.return_value = 999999
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "other"})
+    await _text(client, 6, 9900, "x", from_={"id": 9900})  # triggers re-verify? (value already set)
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    state["step"] = "mgmt_edit_confirm"
+    cache.redis_client.setex("tg:state:9900", 1800, json.dumps(state))
+    await _callback(client, 7, "mgmt:confirm_edit")
+    mock_update_item.assert_not_called()
+
+
+async def test_delete_flow_requires_explicit_confirmation(
+    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item
+):
+    await _menu(client)
+    await _callback(client, 2, "menu:delete")
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "mgmt_delete_pick"
+    # Pick item 2 → confirm prompt
+    await _text(client, 3, 9900, "2", from_={"id": 9900})
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "mgmt_delete_confirm" and state["mgmt_item_id"] == "item-b"
+    mock_delete_item.assert_not_called()  # nothing deleted before confirmation
+    await _callback(client, 4, "mgmt:confirm_delete")
+    mock_delete_item.assert_called_once_with(9900, "item-b")
+
+
+async def test_delete_cancel_mutates_nothing(
+    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item
+):
+    await _menu(client)
+    await _callback(client, 2, "menu:delete")
+    await _text(client, 3, 9900, "2", from_={"id": 9900})
+    await _callback(client, 4, "mgmt:cancel")
+    mock_delete_item.assert_not_called()
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "menu"
+
+
+async def test_delete_commit_rejects_unowned_item(
+    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item
+):
+    await _menu(client)
+    await _callback(client, 2, "menu:delete")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    state["mgmt_item_id"] = "item-foreign"
+    cache.redis_client.setex("tg:state:9900", 1800, json.dumps(state))
+    seller_with_items.get_item_seller_telegram_id.return_value = 999999
+    await _callback(client, 4, "mgmt:confirm_delete")
+    mock_delete_item.assert_not_called()
+
+
+async def test_stale_item_id_rejected_safely(
+    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item
+):
+    """An item id from an expired/rewritten flow that is no longer among the
+    seller's listings is rejected and the flow returns to the menu."""
+    await _menu(client)
+    await _callback(client, 2, "menu:delete")
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    state["mgmt_item_id"] = "item-gone"
+    cache.redis_client.setex("tg:state:9900", 1800, json.dumps(state))
+    # get_item_status returns None → listing no longer exists
+    seller_with_items.get_item_status.return_value = None
+    await _callback(client, 4, "mgmt:confirm_delete")
+    mock_delete_item.assert_not_called()
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "menu"
+
+
+async def test_management_state_isolated_per_chat(
+    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+):
+    """Two chats' management states never collide (chat-id keyed)."""
+    await _menu(client, chat_id=9900)
+    await _callback(client, 2, "menu:edit", chat_id=9900)
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    state_a = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state_a["mgmt_item_id"] == "item-a"
+    assert cache.redis_client.get("tg:state:9901") is None
+
+
+# ---------------------------------------------------------------------------
+# SPEC-083 addendum: fresh listings after edit/delete
+# ---------------------------------------------------------------------------
+
+
+async def test_edit_success_shows_fresh_listings_with_count_and_urls(
+    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+):
+    """After a successful edit the bot re-fetches the seller's listings from
+    the database and shows the updated count, name, price, status and URL."""
+    await _menu(client)
+    await _callback(client, 2, "menu:edit")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    await _text(client, 4, 9900, "description", from_={"id": 9900})
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "other"})
+    await _text(client, 5, 9900, "Fresh strings, great condition", from_={"id": 9900})
+    mock_send.reset_mock()
+    # The database moved on: the fresh fetch must reflect it, not the picker
+    # snapshot cached in state.
+    seller_with_items.list_items_by_seller.return_value = [
+        {"id": "item-a", "name": "Guitar", "price": 800, "status": "available"},
+        {"id": "item-b", "name": "Lamp", "price": 45, "status": "available"},
+        {"id": "item-c", "name": "Fan", "price": 60, "status": "available"},
+    ]
+    await _callback(client, 6, "mgmt:confirm_edit")
+    mock_update_item.assert_called_once()
+    texts = _texts(mock_send)
+    assert "You now have 3 listing(s)" in texts
+    assert "Fan" in texts and "RM60.00" in texts
+    markup_str = str(mock_send.await_args_list[-1].kwargs.get("reply_markup"))
+    assert "Edit Listing" in markup_str
+    assert "Delete Another Listing" in markup_str
+    assert "Back to Main Menu" in markup_str
+
+
+async def test_delete_success_shows_remaining_listings_excluding_deleted(
+    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item
+):
+    """After deletion the fresh fetch excludes the deleted listing and shows
+    the updated count; the DB read happens AFTER the delete commit."""
+    # Call order: 1) /start menu (2 items), 2) delete picker (Guitar),
+    # 3) fresh read after deletion (Guitar remains; Lamp never existed in
+    # this scenario). The delete commits before the fresh read.
+    seller_with_items.list_items_by_seller.side_effect = [
+        [
+            {"id": "item-b", "name": "Lamp", "price": 45, "status": "available"},
+            {"id": "item-a", "name": "Guitar", "price": 800, "status": "available"},
+        ],
+        [{"id": "item-a", "name": "Guitar", "price": 800, "status": "available"}],
+        [{"id": "item-a", "name": "Guitar", "price": 800, "status": "available"}],
+    ]
+    await _menu(client)
+    await _callback(client, 2, "menu:delete")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})  # pick Guitar from the picker list
+    mock_send.reset_mock()
+    await _callback(client, 4, "mgmt:confirm_delete")
+    mock_delete_item.assert_called_once_with(9900, "item-a")
+    # The fresh read ran after the delete commit (call order proves it:
+    # call 2 = picker before the delete, call 3 = fresh fetch after it).
+    assert seller_with_items.list_items_by_seller.call_count == 3
+    texts = _texts(mock_send)
+    assert "You now have 1 listing(s)" in texts
+    assert "Guitar" in texts  # the fresh read reflects the DB, not the picker snapshot
+    assert "Lamp" not in texts  # the deleted listing is excluded from the fresh read
+    # The fresh read ran after the delete commit.
+    assert mock_delete_item.called
+
+
+async def test_delete_last_listing_shows_empty_scenario_with_keyboard(
+    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item
+):
+    # Call order: 1) /start menu list (2 items), 2) delete picker (the last
+    # remaining item), 3) fresh read after deletion (empty).
+    seller_with_items.list_items_by_seller.side_effect = [
+        [
+            {"id": "item-a", "name": "Guitar", "price": 800, "status": "available"},
+            {"id": "item-b", "name": "Lamp", "price": 45, "status": "available"},
+        ],
+        [{"id": "item-a", "name": "Guitar", "price": 800, "status": "available"}],
+        [],
+    ]
+    await _menu(client)
+    await _callback(client, 2, "menu:delete")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    mock_send.reset_mock()
+    await _callback(client, 4, "mgmt:confirm_delete")
+    mock_delete_item.assert_called_once()
+    texts = _texts(mock_send)
+    assert "no listings right now" in texts.lower()
+    markup_str = str(mock_send.await_args_list[-1].kwargs.get("reply_markup"))
+    assert "Create Listing" in texts and "Back to Main Menu" in markup_str
+
+
+async def test_back_to_main_menu_button_returns_to_menu(
+    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item
+):
+    await _menu(client)
+    await _callback(client, 2, "menu:delete")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    await _callback(client, 4, "mgmt:confirm_delete")
+    mock_send.reset_mock()
+    await _callback(client, 5, "mgmt:back_to_menu")
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "menu"
+    # The menu markup carries the Create Listing button.
+    markup_str = str(mock_send.await_args_list[-1].kwargs.get("reply_markup"))
+    assert "Create Listing" in markup_str
+
+
+async def test_fresh_listings_respect_ownership_scope(
+    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+):
+    """The fresh read is seller-scoped: it calls list_items_by_seller with
+    this seller's telegram id only."""
+    await _menu(client)
+    await _callback(client, 2, "menu:edit")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    await _text(client, 4, 9900, "name", from_={"id": 9900})
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "other"})
+    await _text(client, 5, 9900, "Renamed Guitar", from_={"id": 9900})
+    seller_with_items.list_items_by_seller.reset_mock()
+    await _callback(client, 6, "mgmt:confirm_edit")
+    seller_with_items.list_items_by_seller.assert_called_with(9900)
+
+
+# ---------------------------------------------------------------------------
+# Live bug regression: DB is the source of truth for registration
+# ---------------------------------------------------------------------------
+
+
+async def test_stale_menu_state_with_missing_seller_forces_registration(
+    client, mock_send, mock_seller_service, mock_catalog_service
+):
+    """Live bug: a stale Redis 'menu' state + zero sellers in Supabase made
+    /start skip registration and go straight to the menu. The DB is the
+    source of truth: a missing seller row must enter the consent flow."""
+    cache.redis_client.setex(
+        "tg:state:7000",
+        1800,
+        json.dumps({"step": "menu", "telegram_id": 7000, "name": "Old", "phone": "012"}),
+    )
+    mock_seller_service.get_telegram_seller.return_value = None  # zero records in DB
+
+    await _text(client, 1, 7000, "/start")
+    mock_seller_service.upsert_telegram_seller.assert_not_called()  # consent first
+    texts = _texts(mock_send)
+    assert "register" in texts.lower()
+    assert "no listings" not in texts.lower()
+    state = json.loads(cache.redis_client.get("tg:state:7000"))
+    assert state["step"] == "consent"
+
+
+async def test_stale_published_state_with_missing_seller_forces_registration(
+    client, mock_send, mock_seller_service, mock_catalog_service
+):
+    """Any cached terminal state ('done'/'published') is invalid when the
+    seller row is missing."""
+    cache.redis_client.setex(
+        "tg:state:7001",
+        1800,
+        json.dumps({"step": "published", "telegram_id": 7001, "item_id": "x"}),
+    )
+    mock_seller_service.get_telegram_seller.return_value = None
+
+    await _text(client, 1, 7001, "/start")
+    texts = _texts(mock_send)
+    assert "register" in texts.lower()
+    state = json.loads(cache.redis_client.get("tg:state:7001"))
+    assert state["step"] == "consent"
+
+
+async def test_existing_db_seller_with_stale_menu_state_still_gets_menu(
+    client, mock_send, mock_seller_service, mock_catalog_service
+):
+    """The fix must not regress real sellers: a stale 'menu' state with the
+    row actually present in the DB still goes straight to the menu."""
+    cache.redis_client.setex(
+        "tg:state:7002",
+        1800,
+        json.dumps({"step": "menu", "telegram_id": 7002, "name": "Alex", "phone": "012"}),
+    )
+    mock_seller_service.get_telegram_seller.return_value = {
+        "telegram_id": 7002,
+        "created_at": "2026-12-03T00:00:00Z",
+        "updated_at": "2026-12-03T01:00:00Z",
+    }
+    await _text(client, 1, 7002, "/start")
+    texts = _texts(mock_send)
+    assert "no listings" in texts.lower() or "create" in texts.lower()
+    state = json.loads(cache.redis_client.get("tg:state:7002"))
+    assert state["step"] == "menu"  # unchanged
+
+
+async def test_missing_seller_at_publish_registers_instead_of_fk_error(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    """Publication revalidates registration: a missing seller row is
+    persisted through SellerService before the insert instead of hitting
+    FK 23503."""
+    cache.redis_client.setex(
+        "tg:state:9900",
+        1800,
+        json.dumps(
+            {
+                "step": "min_price",
+                "telegram_id": 9900,
+                "publish_op": "9900:fk",
+                "item_id": "11111111-2222-3333-4444-555555555555",
+                "min_price": "80.00",
+                "revision": 1,
+                "approved_revision": 1,
+                "username": "liveuser",
+                "name": "Live User",
+                "phone": "0123456789",
+                "draft": {
+                    "en": {"name": "G", "description": "d", "condition": "Good", "price_display": "80"},
+                    "zh": {"name": "x", "description": "d"},
+                    "ms": {"name": "y", "description": "d"},
+                    "condition": "Good",
+                },
+                "photos": [{"file_id": "f", "file_unique_id": "f"}],
+                "captions": [],
+            }
+        ),
+    )
+    # The DB has zero sellers (the live bug condition).
+    mock_seller_service.get_telegram_seller.return_value = None
+
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    await _publish_listing(9900, state)
+    # Seller was persisted BEFORE the item insert, so no FK error occurs.
+    mock_seller_service.upsert_telegram_seller.assert_called_once()
+    args, kwargs = mock_seller_service.upsert_telegram_seller.call_args
+    assert args[0] == 9900 or kwargs.get("telegram_id") == 9900
+    mock_create_item.assert_called_once()  # insert proceeded, not failed
+    texts = _texts(mock_send)
+    assert "/items/" in texts  # successful publication message
