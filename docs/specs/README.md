@@ -117,5 +117,6 @@ tests that prove it. No non-trivial change starts without one (see [`AGENTS.md`]
 | [SPEC-078](SPEC-078-white-box-audit-2026-11-20.md) | White-Box Security Audit Remediation | complete |
 | [SPEC-079](SPEC-079-log-hygiene-and-readme-refresh.md) | Production Log Hygiene, Tool Cleanup, and README Refresh | complete |
 | [SPEC-080](SPEC-080-migrate-httpx-to-httpx2.md) | Migrate Backend HTTP Client from httpx to httpx2 | complete |
+| [SPEC-081](SPEC-081-telegram-webhook-and-seller-onboarding.md) | Telegram Webhook and Seller Onboarding (Day 1) | complete |
 <!-- END GENERATED -->
 <!-- vale on -->

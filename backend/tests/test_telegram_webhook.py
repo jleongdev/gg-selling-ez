@@ -1,4 +1,4 @@
-"""SPEC-119 — Telegram webhook, secret verification, and seller onboarding.
+"""SPEC-081 — Telegram webhook, secret verification, and seller onboarding.
 
 The webhook module under test does not exist yet (TDD red phase). The route
 module `domains.webhooks.routes` must expose `TELEGRAM_WEBHOOK_SECRET` as a

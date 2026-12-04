@@ -1,4 +1,4 @@
-"""Telegram conversation state in Redis (SPEC-119).
+"""Telegram conversation state in Redis (SPEC-081).
 
 Stores onboarding/flow state per chat with a TTL so Vercel serverless
 functions stay stateless. Uses the shared `core.cache.redis_client`, which is

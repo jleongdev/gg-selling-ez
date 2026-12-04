@@ -1,6 +1,6 @@
-"""Telegram Bot API client (SPEC-119).
+"""Telegram Bot API client (SPEC-081).
 
-Thin async wrapper over api.telegram.org. All calls use httpx2 (SPEC-118).
+Thin async wrapper over api.telegram.org. All calls use httpx2 (SPEC-080).
 The bot token must never appear in logs; it only travels in the URL path,
 which Telegram's API requires. Callers must not log request URLs.
 """

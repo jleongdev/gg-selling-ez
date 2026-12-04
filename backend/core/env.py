@@ -60,7 +60,7 @@ ILMU_VISION_MODEL = os.getenv("ILMU_VISION_MODEL", "ilmu-vision-v1.3")
 STRIPE_API_KEY = os.getenv("STRIPE_API_KEY")
 STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET")
 
-# Telegram seller bot (SPEC-119). Provisioned from Infisical /Backend.
+# Telegram seller bot (SPEC-081). Provisioned from Infisical /Backend.
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET")
 

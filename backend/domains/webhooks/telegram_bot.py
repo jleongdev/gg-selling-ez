@@ -1,4 +1,4 @@
-"""Telegram seller bot logic (SPEC-119 — Day 1).
+"""Telegram seller bot logic (SPEC-081 — Day 1).
 
 Pure update handling for onboarding and the main menu. Calls downward domains
 only: `SellerService` (identity, level 0) and `CatalogService` (catalog,
@@ -206,7 +206,7 @@ async def process_update(update: dict) -> None:
             await mark_update_done(update_id)
             return
         from_user = message.get("from") or callback.get("from") or {}
-        # Onboarding is 1:1. Ignore group/channel updates entirely (SPEC-119
+        # Onboarding is 1:1. Ignore group/channel updates entirely (SPEC-081
         # review: in a group the state key would be shared and any member
         # could answer another seller's prompts).
         if chat.get("type") not in (None, "private"):

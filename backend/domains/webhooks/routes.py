@@ -40,7 +40,7 @@ async def telegram_webhook(request: Request) -> JSONResponse:
     from domains.webhooks.telegram_bot import process_update
 
     try:
-        # Dedup and side effects complete before this returns (SPEC-119).
+        # Dedup and side effects complete before this returns (SPEC-081).
         await process_update(update)
     except Exception:
         logger.exception("Telegram update processing failed")
