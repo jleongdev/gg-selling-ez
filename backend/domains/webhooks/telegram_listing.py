@@ -575,6 +575,19 @@ def _publish_lock(key: str) -> asyncio.Lock:
 async def _publish_locked(chat_id: int, state: dict, key: str, op: str, catalog_service) -> None:
     # Preconditions (P0-3): a valid public price, and approval of the
     # CURRENT draft revision. Stale or missing approval never publishes.
+    # Registration revalidation (live FK-23503 bug): the seller row MUST
+    # exist in Supabase before the insert. Cached conversation state is not
+    # proof of registration; if the row is missing, persist it now (same
+    # SellerService contract) instead of failing the insert with FK 23503.
+    seller_service, catalog_service = _services()
+    telegram_id = int(state["telegram_id"])
+    if not seller_service.get_telegram_seller(telegram_id):
+        logger.warning("Seller %s missing at publish time; registering now", telegram_id)
+        seller_service.upsert_telegram_seller(
+            telegram_id, username=state.get("username"), display_name=state.get("name")
+        )
+        if state.get("phone"):
+            seller_service.update_seller_contact(telegram_id, phone=state["phone"])
     approved = state.get("approved_revision")
     if approved != state.get("revision"):
         state["step"] = "review"
@@ -995,6 +1008,277 @@ async def _handle_min_price_text(chat_id: int, telegram_id: int, state: dict, te
     await _publish_listing(chat_id, state)
 
 
+# ---------------------------------------------------------------------------
+# SPEC-083: Listing management — Check Status / Edit / Delete.
+# Ownership is enforced twice: the item picker lists only the seller's own
+# items, and every commit re-verifies via get_item_seller_telegram_id.
+# ---------------------------------------------------------------------------
+
+_MGMT_FIELDS = {
+    "name": "name",
+    "description": "description",
+    "condition": "condition",
+    "price": "price",
+}
+
+
+def _item_status_line(item: dict) -> str:
+    url = f"{FRONTEND_URL}/items/{item.get('id')}"
+    return f"• {item.get('name')} — {_fmt_money(item.get('price'))} ({item.get('status')})\n  {url}"
+
+
+async def _mgmt_verify_owned(catalog_service, item_id: str, telegram_id: int) -> bool:
+    """The listing must exist AND belong to this seller."""
+    status = catalog_service.get_item_status(item_id)
+    if not status:
+        return False
+    owner = catalog_service.get_item_seller_telegram_id(item_id)
+    return owner is not None and int(owner) == int(telegram_id)
+
+
+async def handle_menu_status(chat_id: int, telegram_id: int) -> None:
+    _, catalog_service = _services()
+    items = catalog_service.list_items_by_seller(telegram_id)
+    if not items:
+        await _send(chat_id, "You have no listings right now. Tap Create Listing to start selling!")
+        return
+    lines = "\n\n".join(_item_status_line(it) for it in items)
+    await _send(chat_id, f"Your listings:\n\n{lines}")
+
+
+async def _mgmt_pick_list(chat_id: int, telegram_id: int, verb: str) -> list[dict]:
+    _, catalog_service = _services()
+    items = catalog_service.list_items_by_seller(telegram_id)
+    if not items:
+        await _send(chat_id, f"You have no listings to {verb}. Tap Create Listing to start selling!")
+        return []
+    lines = "\n".join(f"{i}. {it.get('name')}" for i, it in enumerate(items, 1))
+    await _send(chat_id, f"Which listing would you like to {verb}?\n\n{lines}\n\nReply with a number.")
+    return items
+
+
+async def _mgmt_pick_item(state: dict, items: list[dict], text: str) -> dict | None:
+    try:
+        idx = int(text.strip()) - 1
+    except ValueError:
+        return None
+    if idx < 0 or idx >= len(items):
+        return None
+    return items[idx]
+
+
+async def handle_menu_edit(chat_id: int, telegram_id: int, state: dict) -> None:
+    items = await _mgmt_pick_list(chat_id, telegram_id, "edit")
+    if not items:
+        return
+    state["step"] = "mgmt_edit_pick"
+    state["mgmt_items"] = [{"id": it["id"], "name": it.get("name", "")} for it in items]
+    await set_state(chat_id, state)
+
+
+async def handle_menu_delete(chat_id: int, telegram_id: int, state: dict) -> None:
+    items = await _mgmt_pick_list(chat_id, telegram_id, "delete")
+    if not items:
+        return
+    state["step"] = "mgmt_delete_pick"
+    state["mgmt_items"] = [{"id": it["id"], "name": it.get("name", "")} for it in items]
+    await set_state(chat_id, state)
+
+
+async def _mgmt_edit_text_turn(chat_id: int, telegram_id: int, state: dict, text: str) -> None:
+    _, catalog_service = _services()
+    step = state["step"]
+    if step == "mgmt_edit_pick":
+        picked = await _mgmt_pick_item(state, state.get("mgmt_items", []), text)
+        if not picked:
+            await _send(chat_id, "Please reply with a number from the list.")
+            return
+        state["mgmt_item_id"] = picked["id"]
+        state["mgmt_item_name"] = picked.get("name", "")
+        state["step"] = "mgmt_edit_field"
+        await set_state(chat_id, state)
+        await _send(chat_id, "What would you like to change? Reply with one of: name, description, condition, price.")
+        return
+    if step == "mgmt_edit_field":
+        field = text.strip().lower()
+        if field not in _MGMT_FIELDS:
+            await _send(chat_id, "Please reply with one of: name, description, condition, price.")
+            return
+        state["mgmt_field"] = _MGMT_FIELDS[field]
+        state["step"] = "mgmt_edit_value"
+        await set_state(chat_id, state)
+        await _send(chat_id, "Please send the new value.")
+        return
+    if step == "mgmt_edit_value":
+        field = state["mgmt_field"]
+        value = text.strip()
+        if field == "price":
+            price = _parse_price(value)
+            if price is None:
+                await _send(chat_id, "That price doesn't look valid. Please send a positive amount, e.g. RM850.")
+                return
+            value = str(price)
+        elif field == "name" and not value:
+            await _send(chat_id, "The name cannot be empty. Please send the new name.")
+            return
+        state["mgmt_value"] = value[:2000]
+        state["step"] = "mgmt_edit_confirm"
+        await set_state(chat_id, state)
+        await _send(
+            chat_id,
+            f'Update {state.get("mgmt_item_name")} — {field} to:\n"{state["mgmt_value"]}"\n\nConfirm?',
+            {
+                "inline_keyboard": [
+                    [
+                        {"text": "Confirm", "callback_data": "mgmt:confirm_edit"},
+                        {"text": "Cancel", "callback_data": "mgmt:cancel"},
+                    ]
+                ]
+            },
+        )
+        return
+    if step == "mgmt_edit_confirm":
+        await _send(chat_id, "Please tap Confirm or Cancel below.")
+
+
+async def _mgmt_delete_text_turn(chat_id: int, telegram_id: int, state: dict, text: str) -> None:
+    if state["step"] == "mgmt_delete_pick":
+        picked = await _mgmt_pick_item(state, state.get("mgmt_items", []), text)
+        if not picked:
+            await _send(chat_id, "Please reply with a number from the list.")
+            return
+        state["mgmt_item_id"] = picked["id"]
+        state["mgmt_item_name"] = picked.get("name", "")
+        state["step"] = "mgmt_delete_confirm"
+        await set_state(chat_id, state)
+        await _send(
+            chat_id,
+            f"Delete {picked.get('name')}? This cannot be undone.",
+            {
+                "inline_keyboard": [
+                    [
+                        {"text": "Delete", "callback_data": "mgmt:confirm_delete"},
+                        {"text": "Cancel", "callback_data": "mgmt:cancel"},
+                    ]
+                ]
+            },
+        )
+        return
+    await _send(chat_id, "Please tap Delete or Cancel below.")
+
+
+async def _mgmt_verify_owned(catalog_service, item_id: str, telegram_id: int) -> bool:
+    """The listing must exist AND belong to this seller."""
+    status = catalog_service.get_item_status(item_id)
+    if not status:
+        return False
+    owner = catalog_service.get_item_seller_telegram_id(item_id)
+    return owner is not None and int(owner) == int(telegram_id)
+
+
+def _management_keyboard() -> dict:
+    """Post-commit action buttons: keep managing or return to the menu."""
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "Edit Listing", "callback_data": "menu:edit"},
+                {"text": "Delete Another Listing", "callback_data": "menu:delete"},
+            ],
+            [{"text": "Back to Main Menu", "callback_data": "mgmt:back_to_menu"}],
+        ]
+    }
+
+
+async def _mgmt_show_fresh_listings(chat_id: int, telegram_id: int) -> None:
+    """Fetch the seller's CURRENT listings fresh from the database (never the
+    picker snapshot cached in state) and display the updated count and each
+    listing's name, price, status and URL. Deleted listings are excluded by
+    the seller-scoped query itself."""
+    _, catalog_service = _services()
+    items = catalog_service.list_items_by_seller(telegram_id)  # fresh read; deleted excluded
+    if not items:
+        await _send(
+            chat_id,
+            "You have no listings right now. Tap Create Listing to start selling!",
+            _management_keyboard(),
+        )
+        return
+    lines = "\n\n".join(_item_status_line(it) for it in items)
+    await _send(
+        chat_id,
+        f"You now have {len(items)} listing(s):\n\n{lines}",
+        _management_keyboard(),
+    )
+
+
+async def _mgmt_back_to_menu(chat_id: int, telegram_id: int) -> None:
+    from domains.webhooks.telegram_bot import _show_menu
+
+    state = {"step": "menu", "telegram_id": telegram_id, "name": None, "phone": None}
+    await set_state(chat_id, state)
+    await _show_menu(chat_id, telegram_id)
+
+
+async def handle_management_callback(chat_id: int, telegram_id: int, state: dict, data: str) -> bool:
+    """Confirm/cancel callbacks for the management flows."""
+    _, catalog_service = _services()
+    if data == "mgmt:confirm_edit":
+        item_id = state.get("mgmt_item_id")
+        field = state.get("mgmt_field")
+        value = state.get("mgmt_value")
+        if (
+            not item_id
+            or not field
+            or value is None
+            or not await _mgmt_verify_owned(catalog_service, item_id, telegram_id)
+        ):
+            await _send(chat_id, "That listing could not be updated (not found among your listings).")
+            await _mgmt_back_to_menu(chat_id, telegram_id)
+            return True
+        payload = {field: float(value) if field == "price" else value}
+        updated = catalog_service.update_item_for_seller(telegram_id, item_id, payload)
+        if not updated:
+            await _send(chat_id, "That listing could not be updated (not found among your listings).")
+        else:
+            await _send(chat_id, f"Updated {state.get('mgmt_item_name')} — {field} saved.")
+            await _mgmt_show_fresh_listings(chat_id, telegram_id)
+            return True  # stay in the management keyboard; do not jump to menu
+        await _mgmt_back_to_menu(chat_id, telegram_id)
+        return True
+    if data == "mgmt:confirm_delete":
+        item_id = state.get("mgmt_item_id")
+        if not item_id or not await _mgmt_verify_owned(catalog_service, item_id, telegram_id):
+            await _send(chat_id, "That listing could not be deleted (not found among your listings).")
+            await _mgmt_back_to_menu(chat_id, telegram_id)
+            return True
+        deleted = catalog_service.delete_item_for_seller(telegram_id, item_id)
+        if deleted:
+            await _send(chat_id, f"Deleted {state.get('mgmt_item_name')}.")
+            await _mgmt_show_fresh_listings(chat_id, telegram_id)
+            return True  # stay in the management keyboard; do not jump to menu
+        await _send(chat_id, "That listing could not be deleted (not found among your listings).")
+        await _mgmt_back_to_menu(chat_id, telegram_id)
+        return True
+    if data == "mgmt:back_to_menu":
+        await _mgmt_back_to_menu(chat_id, telegram_id)
+        return True
+    if data == "mgmt:cancel":
+        await _send(chat_id, "No changes made.")
+        await _mgmt_back_to_menu(chat_id, telegram_id)
+        return True
+    return False
+
+
+async def handle_management_text(chat_id: int, telegram_id: int, state: dict, text: str) -> None:
+    """Text turns inside the management flows (item/field/value picking)."""
+    step = state.get("step", "")
+    if step.startswith("mgmt_edit"):
+        await _mgmt_edit_text_turn(chat_id, telegram_id, state, text)
+        return
+    if step.startswith("mgmt_delete"):
+        await _mgmt_delete_text_turn(chat_id, telegram_id, state, text)
+
+
 async def handle_callback(chat_id: int, telegram_id: int, state: dict, data: str) -> bool:
     """Callback buttons for the listing flow. Returns True when handled."""
     if data == "flow:analyse":
@@ -1041,9 +1325,21 @@ async def handle_callback(chat_id: int, telegram_id: int, state: dict, data: str
             "and is used by the negotiation workflow.",
         )
         return True
+    if data == "menu:status":
+        await handle_menu_status(chat_id, telegram_id)
+        return True
+    if data == "menu:edit":
+        await handle_menu_edit(chat_id, telegram_id, state)
+        return True
+    if data == "menu:delete":
+        await handle_menu_delete(chat_id, telegram_id, state)
+        return True
     if data == "menu:create":
         state = {"step": "photos", "telegram_id": telegram_id, "photos": [], "captions": []}
         await set_state(chat_id, state)
         await _send(chat_id, _PHOTOS_PROMPT)
+        return True
+    handled = await handle_management_callback(chat_id, telegram_id, state, data)
+    if handled:
         return True
     return False

@@ -96,9 +96,20 @@ async def _show_menu(chat_id: int, telegram_id: int) -> None:
         )
 
 
+def _seller_exists(seller: dict | None) -> bool:
+    """Supabase is the source of truth for registration. A cached Redis
+    state must NEVER be trusted over the database: a missing seller row
+    means the seller must go through registration, whatever the stale state
+    says (live bug: a stale 'menu' state skipped registration and later
+    publication failed with FK 23503)."""
+    return bool(seller and seller.get("telegram_id"))
+
+
 async def _handle_start(chat_id: int, telegram_id: int, username: str | None, display_name: str | None) -> None:
     state = await get_state(chat_id)
+    # ALWAYS consult the database first — cached state never overrides it.
     seller = SellerService.get_telegram_seller(telegram_id)
+    seller_missing = not _seller_exists(seller)
 
     if state is None:
         if _onboarding_complete(seller):
@@ -114,7 +125,17 @@ async def _handle_start(chat_id: int, telegram_id: int, username: str | None, di
         await _send(chat_id, _CONSENT_PROMPT)
         return
 
-    # Incomplete onboarding with live state: resume at the saved step.
+    # Incomplete onboarding with live state: resume at the saved step —
+    # but a missing seller row invalidates any cached 'menu'/'done' state:
+    # registration must run first (live bug fix).
+    if seller_missing and state.get("step") in ("menu", "done", "published"):
+        state = {"step": "consent", "telegram_id": telegram_id, "username": username, "name": None, "phone": None}
+        await set_state(chat_id, state)
+        from domains.webhooks.telegram_listing import _CONSENT_PROMPT
+
+        await _send(chat_id, _CONSENT_PROMPT)
+        return
+
     step = state.get("step", "phone")
     if step == "phone":
         await _send(chat_id, _phone_prompt(), _keyboard(_SKIP_ROW))
@@ -158,6 +179,13 @@ async def _handle_text(chat_id: int, telegram_id: int, text: str) -> None:
         from domains.webhooks.telegram_listing import run_listing_step
 
         await run_listing_step(chat_id, telegram_id, state, text)
+        return
+
+    # SPEC-083 management flows.
+    if step.startswith("mgmt_"):
+        from domains.webhooks.telegram_listing import handle_management_text
+
+        await handle_management_text(chat_id, telegram_id, state, text)
         return
 
     if step == "phone":
@@ -212,8 +240,7 @@ async def _handle_callback(chat_id: int, telegram_id: int, data: str) -> None:
         await _send(chat_id, _PHOTOS_PROMPT)
         return
 
-    if data in ("menu:status", "menu:edit", "menu:delete"):
-        await _send(chat_id, "Listing management is coming soon. Watch this space!")
+    # menu:status/edit/delete are handled by SPEC-083 flows (routed above).
 
 
 async def process_update(update: dict) -> None:
@@ -271,10 +298,32 @@ async def process_update(update: dict) -> None:
             await _handle_text(chat_id, telegram_id, text)
         elif callback.get("data"):
             handled = False
-            if state and state.get("step") in ("photos", "review", "min_price"):
+            if state and state.get("step") in (
+                "photos",
+                "review",
+                "min_price",
+                "mgmt_edit_pick",
+                "mgmt_edit_field",
+                "mgmt_edit_value",
+                "mgmt_edit_confirm",
+                "mgmt_delete_pick",
+                "mgmt_delete_confirm",
+            ):
                 from domains.webhooks.telegram_listing import handle_callback
 
                 handled = await handle_callback(chat_id, telegram_id, state, callback["data"])
+            elif callback["data"] in (
+                "menu:status",
+                "menu:edit",
+                "menu:delete",
+                "mgmt:confirm_edit",
+                "mgmt:confirm_delete",
+                "mgmt:cancel",
+            ):
+                # SPEC-083: management flows run outside the listing-draft steps.
+                from domains.webhooks.telegram_listing import handle_callback
+
+                handled = await handle_callback(chat_id, telegram_id, state or {}, callback["data"])
             if not handled:
                 await _handle_callback(chat_id, telegram_id, callback["data"])
 
