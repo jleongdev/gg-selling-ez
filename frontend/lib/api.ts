@@ -10,6 +10,8 @@ type ApiInit = {
   body?: unknown;
   // Set to false for endpoints that must not send CSRF (none today, kept explicit).
   csrf?: boolean;
+  // Extra headers, e.g. X-Turnstile-Token on login/register/recovery.
+  headers?: Record<string, string>;
   signal?: AbortSignal;
 };
 
@@ -17,7 +19,7 @@ const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   const method = init.method ?? "GET";
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...init.headers };
 
   if (init.body !== undefined) {
     headers["Content-Type"] = "application/json";
