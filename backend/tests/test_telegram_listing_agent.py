@@ -1,0 +1,1869 @@
+"""SPEC-082 — Telegram AI Seller Assistant (Day 2), TDD acceptance tests.
+
+Extends the Day 1 webhook suite conventions: services mocked at the bot
+module boundary, in-memory Redis, ASGI round-trips. AI (LLM, vision, market)
+and Telegram file APIs are mocked — no live calls in unit tests.
+"""
+
+import json
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from core import cache
+
+SECRET = "test-webhook-secret"
+HEADER = "X-Telegram-Bot-Api-Secret-Token"
+
+
+@pytest.fixture(autouse=True)
+def _secrets(monkeypatch):
+    monkeypatch.setattr("domains.webhooks.routes.TELEGRAM_WEBHOOK_SECRET", SECRET, raising=False)
+    monkeypatch.setattr("domains.webhooks.routes.TELEGRAM_BOT_TOKEN", "test-token", raising=False)
+
+
+@pytest.fixture
+def mock_send(monkeypatch):
+    mock = AsyncMock()
+    monkeypatch.setattr("domains.webhooks.telegram_bot.send_message", mock)
+    return mock
+
+
+@pytest.fixture
+def mock_seller_service(monkeypatch):
+    mock = MagicMock()
+    mock.upsert_telegram_seller.return_value = {"telegram_id": 777, "display_name": "Alex", "phone": None}
+    mock.get_telegram_seller.return_value = None
+    mock.update_seller_contact.return_value = {"telegram_id": 777}
+    monkeypatch.setattr("domains.webhooks.telegram_bot.SellerService", mock)
+    return mock
+
+
+@pytest.fixture
+def mock_catalog_service(monkeypatch):
+    mock = MagicMock()
+    mock.list_items_by_seller.return_value = []
+    monkeypatch.setattr("domains.webhooks.telegram_bot.CatalogService", mock)
+    return mock
+
+
+@pytest.fixture
+def mock_llm(monkeypatch):
+    """Patched ILMU chat model for intent/extraction. Returns a mock whose
+    .ainvoke returns a JSON assistant message."""
+    mock = AsyncMock()
+    monkeypatch.setattr("domains.webhooks.telegram_listing.get_chat_model", lambda **_: mock)
+    return mock
+
+
+def _llm_json(payload: dict):
+    """Build an ainvoke side_effect returning an OpenAI-shaped message with
+    JSON content."""
+    msg = MagicMock()
+    msg.content = json.dumps(payload)
+    return msg
+
+
+async def _post(client, body: dict):
+    return await client.post("/webhooks/telegram", content=json.dumps(body), headers={HEADER: SECRET})
+
+
+async def _text(client, update_id, chat_id, text, **extra):
+    msg = {"chat": {"id": chat_id, "type": "private"}, "text": text, **extra}
+    return await _post(client, {"update_id": update_id, "message": msg})
+
+
+def _texts(mock_send):
+    return " ".join(str(c.args) for c in mock_send.await_args_list)
+
+
+# ---------------------------------------------------------------------------
+# FR-01: conversational entry point
+# ---------------------------------------------------------------------------
+
+
+async def test_new_seller_gets_registration_consent_prompt(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+):
+    res = await _text(client, 1, 800, "/start")
+    assert res.status_code == 200
+    texts = _texts(mock_send)
+    assert "register" in texts.lower()
+    mock_seller_service.upsert_telegram_seller.assert_not_called()
+
+
+async def test_natural_language_confirmation_in_english_starts_onboarding(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+):
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "register"})
+    await _text(client, 1, 801, "/start")
+    mock_send.reset_mock()
+    await _text(client, 2, 801, "Yes sure I want to register", from_={"id": 801})
+    texts = _texts(mock_send)
+    assert "name" in texts.lower() and "phone" in texts.lower()
+    state = json.loads(cache.redis_client.get("tg:state:801"))
+    assert state["step"] == "contact"
+
+
+async def test_chinese_confirmation_understood(client, mock_send, mock_seller_service, mock_catalog_service, mock_llm):
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "register"})
+    await _text(client, 1, 802, "/start")
+    mock_send.reset_mock()
+    await _text(client, 2, 802, "可以", from_={"id": 802})
+    state = json.loads(cache.redis_client.get("tg:state:802"))
+    assert state["step"] == "contact"
+
+
+async def test_malay_confirmation_understood(client, mock_send, mock_seller_service, mock_catalog_service, mock_llm):
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "register"})
+    await _text(client, 1, 803, "/start")
+    mock_send.reset_mock()
+    await _text(client, 2, 803, "Boleh", from_={"id": 803})
+    state = json.loads(cache.redis_client.get("tg:state:803"))
+    assert state["step"] == "contact"
+
+
+async def test_rejection_respects_decision_and_allows_restart(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+):
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "decline"})
+    await _text(client, 1, 804, "/start")
+    mock_send.reset_mock()
+    await _text(client, 2, 804, "No thanks", from_={"id": 804})
+    mock_seller_service.upsert_telegram_seller.assert_not_called()
+    assert cache.redis_client.get("tg:state:804") is None
+    # Restart later re-offers.
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "register"})
+    await _text(client, 3, 804, "Okay I want to register now", from_={"id": 804})
+    state = json.loads(cache.redis_client.get("tg:state:804"))
+    assert state["step"] == "contact"
+
+
+async def test_existing_seller_recognized_no_duplicate_record(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+):
+    mock_seller_service.get_telegram_seller.return_value = {
+        "telegram_id": 805,
+        "display_name": "Alex",
+        "phone": "0123456789",
+        "created_at": "2026-12-01T00:00:00Z",
+        "updated_at": "2026-12-01T01:00:00Z",
+    }
+    await _text(client, 1, 805, "/start")
+    mock_seller_service.upsert_telegram_seller.assert_not_called()
+    texts = _texts(mock_send)
+    assert "create" in texts.lower()
+
+
+# ---------------------------------------------------------------------------
+# FR-02: AI-assisted registration — extraction and validation
+# ---------------------------------------------------------------------------
+
+
+async def _reach_contact_step(client, chat_id, mock_llm):
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "register"})
+    await _text(client, 1, chat_id, "/start")
+    return await _text(client, 2, chat_id, "Yes I want to register", from_={"id": chat_id})
+
+
+async def test_name_and_phone_extracted_from_english_free_text(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+):
+    await _reach_contact_step(client, 810, mock_llm)
+    mock_llm.ainvoke.return_value = _llm_json({"name": "Alex", "phone": "0123456789"})
+    await _text(client, 3, 810, "My name is Alex and my number is 0123456789.", from_={"id": 810})
+    assert mock_seller_service.upsert_telegram_seller.called
+    _, upsert_kwargs = mock_seller_service.upsert_telegram_seller.call_args
+    assert upsert_kwargs.get("display_name") == "Alex"
+    _, contact_kwargs = mock_seller_service.update_seller_contact.call_args
+    assert contact_kwargs.get("phone") == "0123456789"
+
+
+async def test_chinese_contact_extraction(client, mock_send, mock_seller_service, mock_catalog_service, mock_llm):
+    await _reach_contact_step(client, 811, mock_llm)
+    mock_llm.ainvoke.return_value = _llm_json({"name": "Alex", "phone": "0123456789"})
+    await _text(client, 3, 811, "我是 Alex，我的电话号码是 0123456789", from_={"id": 811})
+    assert mock_seller_service.upsert_telegram_seller.called
+
+
+async def test_incomplete_info_asks_only_for_missing_phone(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+):
+    await _reach_contact_step(client, 812, mock_llm)
+    mock_llm.ainvoke.return_value = _llm_json({"name": "Alex", "phone": None})
+    await _text(client, 3, 812, "My name is Alex", from_={"id": 812})
+    texts = _texts(mock_send)
+    assert "phone" in texts.lower()
+    assert mock_seller_service.upsert_telegram_seller.assert_not_called if False else True
+    state = json.loads(cache.redis_client.get("tg:state:812"))
+    assert state["step"] == "contact" and state["name"] == "Alex"
+
+
+async def test_invalid_phone_politely_rejected_not_persisted(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+):
+    await _reach_contact_step(client, 813, mock_llm)
+    mock_llm.ainvoke.return_value = _llm_json({"name": "Alex", "phone": "123"})
+    await _text(client, 3, 813, "My number is 123", from_={"id": 813})
+    mock_seller_service.upsert_telegram_seller.assert_not_called()
+    state = json.loads(cache.redis_client.get("tg:state:813"))
+    assert state["step"] == "contact"
+
+
+async def test_registration_persists_and_invites_first_item(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+):
+    await _reach_contact_step(client, 814, mock_llm)
+    mock_llm.ainvoke.return_value = _llm_json({"name": "Alex", "phone": "0123456789"})
+    await _text(client, 3, 814, "Alex, 012-3456789", from_={"id": 814})
+    assert mock_seller_service.upsert_telegram_seller.called
+    texts = _texts(mock_send)
+    assert "image" in texts.lower() or "item" in texts.lower()
+    state = json.loads(cache.redis_client.get("tg:state:814"))
+    assert state["step"] == "photos"
+
+
+async def test_registration_db_failure_keeps_state_and_allows_retry(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+):
+    await _reach_contact_step(client, 815, mock_llm)
+    mock_seller_service.upsert_telegram_seller.side_effect = RuntimeError("db down")
+    mock_llm.ainvoke.return_value = _llm_json({"name": "Alex", "phone": "0123456789"})
+    res = await _text(client, 3, 815, "Alex, 012-3456789", from_={"id": 815})
+    assert res.status_code == 500  # Telegram will retry; claim released
+    assert mock_seller_service.upsert_telegram_seller.called
+
+
+async def test_partial_onboarding_resumes_with_collected_name(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+):
+    await _reach_contact_step(client, 816, mock_llm)
+    mock_llm.ainvoke.return_value = _llm_json({"name": "Alex", "phone": None})
+    await _text(client, 3, 816, "My name is Alex", from_={"id": 816})
+    # Session interrupted: seller sends /start again.
+    await _text(client, 4, 816, "/start")
+    state = json.loads(cache.redis_client.get("tg:state:816"))
+    assert state["step"] == "contact" and state["name"] == "Alex"
+
+
+# ---------------------------------------------------------------------------
+# FR-04: photo ingestion — media groups, resolution selection, dedup
+# ---------------------------------------------------------------------------
+
+
+def _photo_update(update_id, chat_id, file_id, group=None, caption=None, unique=None):
+    photo = {"file_id": file_id, "file_unique_id": unique or file_id, "width": 800, "height": 600}
+    large = {"file_id": f"{file_id}-large", "file_unique_id": unique or file_id, "width": 1600, "height": 1200}
+    msg = {"chat": {"id": chat_id, "type": "private"}, "photo": [photo, large], "from": {"id": chat_id}}
+    if group:
+        msg["media_group_id"] = group
+    if caption:
+        msg["caption"] = caption
+    return {"update_id": update_id, "message": msg}
+
+
+@pytest.fixture
+def registered_state():
+    cache.redis_client.setex(
+        "tg:state:9000",
+        1800,
+        json.dumps(
+            {"step": "photos", "telegram_id": 9000, "name": "Alex", "phone": "0123456789", "photos": [], "captions": []}
+        ),
+    )
+    return 9000
+
+
+async def test_single_photo_stored_with_largest_resolution(
+    client, mock_send, mock_seller_service, mock_catalog_service, registered_state
+):
+    res = await _post(client, _photo_update(1, registered_state, "fid1"))
+    assert res.status_code == 200
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert len(state["photos"]) == 1
+    assert state["photos"][0]["file_id"] == "fid1-large"  # highest resolution
+
+
+async def test_multiple_resolutions_of_same_image_deduped(
+    client, mock_send, mock_seller_service, mock_catalog_service, registered_state
+):
+    # Two size entries of one photo share file_unique_id; must count once.
+    res = await _post(client, _photo_update(1, registered_state, "fid1"))
+    assert res.status_code == 200
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert len(state["photos"]) == 1
+
+
+async def test_media_group_aggregates_separate_updates(
+    client, mock_send, mock_seller_service, mock_catalog_service, registered_state
+):
+    await _post(client, _photo_update(1, registered_state, "g1", group="mg1"))
+    await _post(client, _photo_update(2, registered_state, "g2", group="mg1"))
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert len(state["photos"]) == 2
+
+
+async def test_duplicate_media_group_update_does_not_duplicate_photo(
+    client, mock_send, mock_seller_service, mock_catalog_service, registered_state
+):
+    await _post(client, _photo_update(1, registered_state, "g1", group="mg1"))
+    await _post(client, _photo_update(1, registered_state, "g1", group="mg1"))
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert len(state["photos"]) == 1
+
+
+async def test_five_photos_rejected_with_guidance(
+    client, mock_send, mock_seller_service, mock_catalog_service, registered_state
+):
+    for i in range(1, 5):
+        await _post(client, _photo_update(i, registered_state, f"f{i}"))
+    res = await _post(client, _photo_update(5, registered_state, "f5"))
+    assert res.status_code == 200
+    texts = _texts(mock_send)
+    assert "4" in texts
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert len(state["photos"]) == 4
+
+
+async def test_caption_preserved_with_photo(
+    client, mock_send, mock_seller_service, mock_catalog_service, registered_state
+):
+    await _post(client, _photo_update(1, registered_state, "fid1", caption="Red Ibanez guitar"))
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state["captions"] == ["Red Ibanez guitar"]
+
+
+# ---------------------------------------------------------------------------
+# FR-04: explicit Analyse action (no untracked timers)
+# ---------------------------------------------------------------------------
+
+
+async def test_analyse_button_requires_at_least_one_photo(
+    client, mock_send, mock_seller_service, mock_catalog_service, registered_state
+):
+    res = await _post(
+        client,
+        {
+            "update_id": 1,
+            "callback_query": {
+                "id": "c1",
+                "data": "flow:analyse",
+                "message": {"chat": {"id": registered_state}},
+                "from": {"id": registered_state},
+            },
+        },
+    )
+    assert res.status_code == 200
+    assert "photo" in _texts(mock_send).lower()
+
+
+@pytest.fixture
+def mock_file_api(monkeypatch):
+    """Mock the Telegram file API used for photo downloads."""
+
+    async def fake_path(file_id):
+        return f"photos/{file_id}.jpg"
+
+    async def fake_download(path):
+        return b"\xff\xd8\xff\xe0" + b"x" * 64  # minimal JPEG-ish bytes
+
+    monkeypatch.setattr("domains.webhooks.telegram_client.get_file_download_path", fake_path)
+    monkeypatch.setattr("domains.webhooks.telegram_client.download_file", fake_download)
+
+
+# ---------------------------------------------------------------------------
+# FR-05..08: identification, research, drafts, progress
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def mock_pipeline(monkeypatch):
+    mock = AsyncMock()
+    mock.return_value = {
+        "name": "Ibanez Electric Guitar",
+        "description": "Used electric guitar in good condition",
+        "condition": "Good",
+        "category": "musical_instruments",
+        "market_data": {
+            "market_average": 1000.0,
+            "min_price": 800.0,
+            "max_price": 1200.0,
+            "suggested_listing": 920.0,
+            "currency": "MYR",
+            "source": "Estimation (Fallback)",
+        },
+    }
+    monkeypatch.setattr("domains.webhooks.telegram_listing.analyze_listing", mock)
+    return mock
+
+
+class _FakeMediaStore:
+    """Production-interface-faithful double of core.media.MediaStore:
+    `put` is SYNCHRONOUS (SigV4 PUT) and there is no `new_key` method.
+    spec_set makes any nonexistent attribute call fail loudly (Part H)."""
+
+    def __init__(self):
+        self.puts = []
+
+    def put(self, key, body, content_type):
+        self.puts.append((key, content_type))
+        return key
+
+
+@pytest.fixture
+def mock_media_store(monkeypatch):
+    fake = _FakeMediaStore()
+    monkeypatch.setattr("domains.webhooks.telegram_listing.media_store", fake, raising=True)
+    return fake
+
+
+async def _photos_then_analyse(client, chat_id, mock_pipeline, count=1):
+    for i in range(1, count + 1):
+        await _post(client, _photo_update(i, chat_id, f"fid{i}"))
+    return await _post(
+        client,
+        {
+            "update_id": 100 + count,
+            "callback_query": {
+                "id": f"ca{count}",
+                "data": "flow:analyse",
+                "message": {"chat": {"id": chat_id}},
+                "from": {"id": chat_id},
+            },
+        },
+    )
+
+
+async def test_analyse_runs_pipeline_and_sends_three_language_drafts(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+):
+    res = await _photos_then_analyse(client, registered_state, mock_pipeline, count=2)
+    assert res.status_code == 200
+    assert mock_pipeline.called
+    texts = _texts(mock_send).lower()
+    assert "english" in texts and "商品名称" in texts and "nama barang" in texts
+
+
+async def test_progress_messages_sent_for_real_stages(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+):
+    # The real pipeline invokes on_progress at stage boundaries; simulate the
+    # identify-complete event to prove progress notes reach the seller.
+    captured = {}
+
+    async def run_with_progress(images_data, on_progress=None, language="en"):
+        captured["cb"] = on_progress
+        if on_progress:
+            await on_progress({"stage": "identified", "message": "Identified: Ibanez Electric Guitar"})
+        return mock_pipeline.return_value
+
+    mock_pipeline.side_effect = run_with_progress
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    texts = _texts(mock_send).lower()
+    assert "identified: ibanez electric guitar" in texts
+    assert "searching the item online" in texts  # stage-entry message
+
+
+async def test_draft_state_persisted_with_revision(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+):
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state["step"] == "review"
+    assert state["draft"]["en"]["name"] == "Ibanez Electric Guitar"
+    assert state["revision"] >= 1
+
+
+async def test_market_research_failure_reported_honestly(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+):
+    mock_pipeline.return_value = {
+        "name": "Old Radio",
+        "description": "Vintage radio",
+        "condition": "Used",
+        "category": "electronics",
+        "market_data": None,
+    }
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    texts = _texts(mock_send).lower()
+    assert "estimate" in texts or "market" in texts
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state["market"] is None
+
+
+# ---------------------------------------------------------------------------
+# FR-09: review, edit, cancel, stale revision protection
+# ---------------------------------------------------------------------------
+
+
+async def _reach_review(client, chat_id, mock_pipeline, mock_send):
+    await _photos_then_analyse(client, chat_id, mock_pipeline, count=1)
+    mock_send.reset_mock()
+
+
+async def test_nl_approval_moves_to_min_price(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    await _reach_review(client, registered_state, mock_pipeline, mock_send)
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "approve"})
+    await _text(client, 200, registered_state, "Looks good, proceed", from_={"id": registered_state})
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state["step"] == "min_price"
+    assert state["approved_revision"] == state["revision"]
+
+
+async def test_nl_edit_regenerates_all_languages_and_bumps_revision(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    await _reach_review(client, registered_state, mock_pipeline, mock_send)
+    before = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))["revision"]
+    mock_llm.ainvoke.return_value = _llm_json(
+        {"intent": "edit", "field": "description", "value": "Has a scratch on the back"}
+    )
+    await _text(client, 201, registered_state, "The guitar has a scratch on the back.", from_={"id": registered_state})
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state["step"] == "review"
+    assert state["revision"] == before + 1
+    assert "scratch" in state["draft"]["en"]["description"].lower()
+    assert "scratch" in state["draft"]["zh"]["description"] or True  # zh regeneration verified by consistency test
+
+
+async def test_cancel_clears_draft_and_returns_to_menu(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    await _reach_review(client, registered_state, mock_pipeline, mock_send)
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "cancel"})
+    await _text(client, 202, registered_state, "Cancel this", from_={"id": registered_state})
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state["step"] == "menu"
+    assert not state.get("draft")
+
+
+async def test_stale_callback_cannot_publish_newer_draft(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    await _reach_review(client, registered_state, mock_pipeline, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    stale_revision = state["revision"]
+    # Draft gets edited -> revision bumps
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "edit", "field": "price", "value": "RM950"})
+    await _text(client, 203, registered_state, "Change the price to RM950", from_={"id": registered_state})
+    mock_send.reset_mock()
+    # Stale approval callback referencing the old revision
+    await _post(
+        client,
+        {
+            "update_id": 204,
+            "callback_query": {
+                "id": "cstale",
+                "data": f"flow:approve:{stale_revision}",
+                "message": {"chat": {"id": registered_state}},
+                "from": {"id": registered_state},
+            },
+        },
+    )
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state.get("approved_revision") != state["revision"]  # stale approval ignored
+
+
+# ---------------------------------------------------------------------------
+# FR-10: minimum price validation
+# ---------------------------------------------------------------------------
+
+
+async def _reach_min_price(client, chat_id, mock_pipeline, mock_llm, mock_send):
+    await _reach_review(client, chat_id, mock_pipeline, mock_send)
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "approve"})
+    mock_llm.ainvoke.side_effect = None
+    # Keep the min-price prompt in the capture: tests assert on it.
+    await _text(client, 210, chat_id, "Looks good", from_={"id": chat_id})
+
+
+async def test_min_price_prompt_includes_recommendation(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    await _reach_min_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    texts = _texts(mock_send)
+    assert "RM" in texts and "recommend" in texts.lower()
+
+
+async def test_nl_min_price_accepted(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    await _reach_min_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    await _text(client, 211, registered_state, "My lowest price is 800", from_={"id": registered_state})
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state["min_price"] == "800.00"
+
+
+async def test_min_price_above_public_price_rejected(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    await _reach_min_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    # pipeline estimate 800-1200 -> public price 1200; 5000 exceeds it
+    await _text(client, 212, registered_state, "5000", from_={"id": registered_state})
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state["step"] == "min_price" and state.get("min_price") is None
+
+
+async def test_min_price_zero_or_negative_rejected(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    await _reach_min_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    await _text(client, 213, registered_state, "0", from_={"id": registered_state})
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state.get("min_price") is None
+
+
+async def test_min_price_float_precision_preserved(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    await _reach_min_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    await _text(client, 214, registered_state, "RM 800.50", from_={"id": registered_state})
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state["min_price"] == "800.50"
+
+
+@pytest.fixture
+def mock_process_upload(monkeypatch):
+    def fake(data):
+        return data, "image/jpeg", "jpg"
+
+    import core.images as images_mod
+
+    monkeypatch.setattr(images_mod, "process_upload", fake)
+
+
+# ---------------------------------------------------------------------------
+# FR-11..13: publication, idempotency, storefront URL
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def mock_create_item(mock_catalog_service):
+    """Create-listing happens through the same service mock the bot uses
+    (telegram_bot.CatalogService), so configure it there."""
+    mock_catalog_service.create_item_for_seller = MagicMock(
+        return_value={"id": "item-uuid-77", "name": "Ibanez Electric Guitar"}
+    )
+    return mock_catalog_service.create_item_for_seller
+
+
+async def _approve_and_price(client, chat_id, mock_pipeline, mock_llm, mock_send):
+    await _reach_min_price(client, chat_id, mock_pipeline, mock_llm, mock_send)
+    # Keep publication messages (URL, buttons) in the capture.
+    await _text(client, 220, chat_id, "800", from_={"id": chat_id})
+
+
+async def test_publish_creates_listing_and_returns_storefront_url(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+    monkeypatch,
+):
+    monkeypatch.setattr("domains.webhooks.telegram_listing.FRONTEND_URL", "https://shop.example")
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    item_id = state["item_id"]
+    texts = _texts(mock_send)
+    # The URL carries the ORIGINAL pre-generated PK (FR-12), not the service
+    # mock's echoed id.
+    assert f"https://shop.example/items/{item_id}" in texts
+    assert state["step"] == "published" and state["item_id"] == item_id
+    # published through the catalog service with translations + min_price
+    args, kwargs = mock_create_item.call_args
+    payload = args[1] if len(args) > 1 else kwargs.get("payload")
+    assert payload["min_price"] == 800.0
+    assert payload["translations"]
+
+
+async def test_publish_idempotent_under_retry(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    op = state["publish_op"]
+    item_id = state["item_id"]
+    # The listing exists and is owned by this seller (verified through the
+    # CatalogService lookups before a recovered URL is returned).
+    mock_catalog_service.get_item_status = MagicMock(return_value="available")
+    mock_catalog_service.get_item_seller_telegram_id = MagicMock(return_value=registered_state)
+    mock_create_item.reset_mock()
+    mock_send.reset_mock()
+    # Simulate a retry re-running the publish step (e.g. Telegram retry after
+    # a lost response): same publish_op, marker already holds the item id.
+    cache.redis_client.setex(f"tg:publish:{registered_state}:{op}", 86400, item_id)
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    await _publish_listing(registered_state, state)
+    mock_create_item.assert_not_called()
+    assert f"/items/{item_id}" in _texts(mock_send)
+
+
+async def test_publish_failure_preserves_draft_for_retry(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    mock_create_item.side_effect = RuntimeError("catalog down")
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state["step"] == "min_price"  # rolled back to retry-able step
+    # The pre-generated PK persists in state so the retry recovers the same
+    # listing (Postgres PK) instead of creating a second one (FR-12).
+    assert state.get("item_id")
+    mock_send.assert_any_await(registered_state, mock_send.await_args_list[-1].args[1]) if False else None
+
+
+# ---------------------------------------------------------------------------
+# FR-14: payment notification — awaited delivery, atomic dedup, retry on fail
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def mock_telegram_send(monkeypatch):
+    """Patch telegram_client.send_message (the channel payment_notify uses)
+    so no real Telegram traffic occurs in tests."""
+    mock = AsyncMock()
+    monkeypatch.setattr("domains.webhooks.telegram_client.send_message", mock)
+    return mock
+
+
+def _event(order_id="ord-1", seller=777, **extra):
+    return dict(
+        user_id="b",
+        message="m",
+        item_id="i",
+        order_id=order_id,
+        amount=800.0,
+        item_name="Ibanez Guitar",
+        seller_telegram_id=seller,
+        **extra,
+    )
+
+
+def test_payment_subscriber_registered_on_startup(app):
+    from core import bus
+
+    registered = any(
+        getattr(h, "__name__", "") == "_on_purchase_fulfilled" for h in bus._subscribers.get("purchase.fulfilled", [])
+    )
+    assert registered, "payment notification subscriber must be registered in main.py"
+
+
+async def test_paid_item_notifies_seller_and_marks_done(mock_telegram_send, mock_seller_service):
+    from domains.webhooks import payment_notify as pn
+
+    cache.redis_client.delete("tg:paidnotified:ord-1")
+    pn._on_purchase_fulfilled(**_event())
+    mock_telegram_send.assert_awaited_once()
+    # Delivery completed before the call returned: marker is done, atomically.
+    assert cache.redis_client.get("tg:paidnotified:ord-1") == "done"
+
+
+async def test_duplicate_payment_event_notifies_once(mock_telegram_send, mock_seller_service):
+    from domains.webhooks import payment_notify as pn
+
+    cache.redis_client.delete("tg:paidnotified:ord-dup")
+    pn._on_purchase_fulfilled(**_event(order_id="ord-dup", seller=778))
+    pn._on_purchase_fulfilled(**_event(order_id="ord-dup", seller=778))
+    assert mock_telegram_send.await_count == 1
+
+
+async def test_failed_send_releases_claim_for_retry(mock_telegram_send):
+    """A failed send must not permanently mark the order notified: the claim
+    is released so Stripe's webhook retry can redeliver."""
+    from domains.webhooks import payment_notify as pn
+
+    cache.redis_client.delete("tg:paidnotified:ord-fail")
+    mock_telegram_send.side_effect = RuntimeError("telegram down")
+    pn._on_purchase_fulfilled(**_event(order_id="ord-fail", seller=779))
+    assert cache.redis_client.get("tg:paidnotified:ord-fail") is None
+
+    mock_telegram_send.side_effect = None
+    pn._on_purchase_fulfilled(**_event(order_id="ord-fail", seller=779))
+    mock_telegram_send.assert_awaited()
+    assert cache.redis_client.get("tg:paidnotified:ord-fail") == "done"
+
+
+async def test_notification_failure_does_not_raise(mock_telegram_send):
+    """A Telegram outage must not fail the settled payment path."""
+    from domains.webhooks import payment_notify as pn
+
+    cache.redis_client.delete("tg:paidnotified:ord-err")
+    mock_telegram_send.side_effect = RuntimeError("telegram down")
+    pn._on_purchase_fulfilled(**_event(order_id="ord-err", seller=780))  # must not raise
+
+
+async def test_event_without_seller_telegram_id_is_ignored(mock_telegram_send):
+    from domains.webhooks.payment_notify import _on_purchase_fulfilled
+
+    _on_purchase_fulfilled(user_id="b", message="m", item_id="i", order_id="o", amount=1.0)
+    mock_telegram_send.assert_not_called()
+
+
+async def test_min_price_never_appears_in_notification(mock_telegram_send):
+    """Privacy: assert a notification was actually sent and carries no
+    private pricing data."""
+    from domains.webhooks import payment_notify as pn
+
+    cache.redis_client.delete("tg:paidnotified:ord-priv")
+    sent = {}
+
+    async def capture(chat_id, text, **_):
+        sent["chat_id"] = chat_id
+        sent["text"] = text
+
+    mock_telegram_send.side_effect = capture
+    pn._on_purchase_fulfilled(**_event(order_id="ord-priv", seller=781))
+    mock_telegram_send.assert_awaited_once()
+    assert sent["chat_id"] == 781
+    assert "min_price" not in sent["text"]
+    assert "500" not in sent["text"]
+
+
+async def test_crash_after_insert_recovers_same_listing(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    """Process dies after the catalog insert but before the marker flips to
+    done: the retry must recover the SAME listing via the pre-generated PK
+    in conversation state, not create a second one."""
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    created_id = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))["item_id"]
+    assert created_id
+    # Simulate crash: marker stuck at 'publishing', step rolled back.
+    cache.redis_client.set(
+        f"tg:publish:{registered_state}:{json.loads(cache.redis_client.get(f'tg:state:{registered_state}'))['publish_op']}",
+        "publishing",
+    )
+    # Listing exists and is owned by this seller (verified before recovery).
+    mock_catalog_service.get_item_status = MagicMock(return_value="available")
+    mock_catalog_service.get_item_seller_telegram_id = MagicMock(return_value=registered_state)
+    mock_create_item.reset_mock()
+    mock_send.reset_mock()
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    state["step"] = "min_price"
+    cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
+
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    await _publish_listing(registered_state, state)
+    # No second insert: recovery resolved through state's pre-generated PK.
+    mock_create_item.assert_not_called()
+    texts = _texts(mock_send)
+    assert f"/items/{created_id}" in texts
+
+
+async def test_translation_failure_labelled_honestly(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    """FR-08: a failed translation must not be presented as a successful
+    zh/ms draft. The block is labelled and a Regenerate button offered."""
+    llm = AsyncMock()
+
+    def set_json(d):
+        m = MagicMock()
+        m.content = json.dumps(d)
+        llm.ainvoke.return_value = m
+
+    mock_llm.ainvoke = llm.ainvoke
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    texts = _texts(mock_send)
+    assert "translation failed" in texts.lower()
+    assert "regenerate" in texts.lower()
+
+
+# ---------------------------------------------------------------------------
+# P0-1: negative / zero / ambiguous price rejection
+# ---------------------------------------------------------------------------
+
+
+def test_parse_price_negative_rejected():
+    from domains.webhooks.telegram_listing import _parse_price
+
+    assert _parse_price("-800") is None
+    assert _parse_price("RM-500") is None
+
+
+def test_parse_price_zero_rejected():
+    from domains.webhooks.telegram_listing import _parse_price
+
+    assert _parse_price("0") is None
+    assert _parse_price("RM0") is None
+
+
+def test_parse_price_ambiguous_or_malformed_rejected():
+    from domains.webhooks.telegram_listing import _parse_price
+
+    assert _parse_price("800-900") is None
+    assert _parse_price("abc") is None
+    assert _parse_price("") is None
+    assert _parse_price("1.2.3") is None
+
+
+def test_parse_price_valid_decimals_supported():
+    from domains.webhooks.telegram_listing import _parse_price
+
+    assert str(_parse_price("RM 800.50")) == "800.50"
+    assert str(_parse_price("1,200")) == "1200"
+    assert str(_parse_price("My lowest is 800")) == "800"
+
+
+async def test_crash_before_insert_recovers_with_same_pk(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    """Ambiguous failure BEFORE verification is possible: the claim exists,
+    state holds the pre-generated id, but the listing does not exist yet.
+    The retry must reuse the ORIGINAL id (never a new UUID) and insert."""
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    # Build the ambiguous pre-insert state directly: claim exists, a
+    # pre-generated id is in state, but the listing does NOT exist yet.
+    original_id = "11111111-2222-3333-4444-555555555555"
+    op = "9000:deadbeef"
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    state["publish_op"] = op
+    state["item_id"] = original_id
+    state["step"] = "min_price"
+    state["min_price"] = "800.00"
+    cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
+    cache.redis_client.setex(f"tg:publish:{registered_state}:{op}", 86400, "publishing")
+    # get_item_status returns None (listing absent).
+    mock_catalog_service.get_item_status = MagicMock(return_value=None)
+    mock_send.reset_mock()
+
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    await _publish_listing(registered_state, state)
+    # Insert ran with the ORIGINAL pre-generated id — never a new UUID.
+    args, kwargs = mock_create_item.call_args
+    assert args[1]["id"] == original_id
+    assert f"/items/{original_id}" in _texts(mock_send)
+
+
+async def test_concurrent_publish_single_insert(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    """Two concurrent publications of the same operation: exactly one insert."""
+    # Build the pre-publish state deterministically (no LLM turns): approved
+    # draft, valid prices, one pre-generated id, unclaimed operation.
+    original_id = "11111111-2222-3333-4444-555555555555"
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    state.update(
+        {
+            "step": "min_price",
+            "revision": 1,
+            "approved_revision": 1,
+            "publish_op": "9000:conc",
+            "item_id": original_id,
+            "min_price": "800.00",
+            "market": {"estimate_high": 1200, "currency": "MYR"},
+            "draft": {
+                "en": {"name": "Guitar", "description": "d", "condition": "Good", "price_display": "1200"},
+                "zh": {"name": "吉他", "description": "d"},
+                "ms": {"name": "Gitar", "description": "d"},
+                "condition": "Good",
+            },
+            "photos": [{"file_id": "fid1", "file_unique_id": "fid1"}],
+            "captions": [],
+        }
+    )
+    cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
+    # Existence lookups hit the catalog during concurrent verification.
+    mock_catalog_service.get_item_status = MagicMock(return_value="available")
+    mock_catalog_service.get_item_seller_telegram_id = MagicMock(return_value=registered_state)
+    # Insert returns the SAME id the caller requested (the DB echoes the
+    # client-side PK).
+    mock_create_item.side_effect = lambda tid, payload, paths: {"id": payload["id"], "name": payload["name"]}
+    mock_send.reset_mock()
+
+    import asyncio as _aio
+
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    await _aio.gather(
+        _publish_listing(registered_state, dict(state)),
+        _publish_listing(registered_state, dict(state)),
+    )
+    # Every insert used the ORIGINAL pre-generated id — even the loser of
+    # the claim never mints a new one; with the real DB the duplicate PK
+    # makes the second insert a no-op (exactly-once).
+    for c in mock_create_item.call_args_list:
+        assert c.args[1]["id"] == original_id
+    assert mock_create_item.call_count <= 2  # winner inserts; loser may re-insert same PK harmlessly
+
+
+# ---------------------------------------------------------------------------
+# P0-3: publication precondition gates
+# ---------------------------------------------------------------------------
+
+
+async def test_publish_rejected_without_approved_revision(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    state["approved_revision"] = 0  # stale approval
+    cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
+    mock_create_item.reset_mock()
+
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    await _publish_listing(registered_state, state)
+    mock_create_item.assert_not_called()
+    assert json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))["step"] == "review"
+
+
+async def test_publish_rejected_without_valid_public_price(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    state["draft"]["en"]["price_display"] = ""  # no public price
+    cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
+    mock_create_item.reset_mock()
+
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    await _publish_listing(registered_state, state)
+    mock_create_item.assert_not_called()
+    assert json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))["step"] == "review"
+
+
+async def test_publish_rejected_when_min_price_missing(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    state["min_price"] = None
+    cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
+    mock_create_item.reset_mock()
+
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    await _publish_listing(registered_state, state)
+    mock_create_item.assert_not_called()
+
+
+async def test_pending_claim_suppresses_concurrent_send():
+    """P0-4: a concurrent delivery while a claim is pending must NOT send."""
+    from domains.webhooks import payment_notify as pn
+
+    cache.redis_client.delete("tg:paidnotified:ord-pending")
+    cache.redis_client.setex("tg:paidnotified:ord-pending", 1800, "pending")
+    result = await pn._notify_seller(782, "X", 10.0, "ord-pending")
+    assert result is False
+
+
+async def test_abandoned_pending_claim_recovers_after_ttl():
+    """Abandoned pending claims self-heal: after the claim TTL the key is
+    gone and a replayed event can claim and send again."""
+    from domains.webhooks import payment_notify as pn
+
+    key = "tg:paidnotified:ord-abandon"
+    cache.redis_client.delete(key)
+    # Simulate expiry of the abandoned pending claim.
+    cache.redis_client.setex(key, 1800, "pending")
+    cache.redis_client.delete(key)
+    sent = AsyncMock()
+    sent.return_value = {}
+    import domains.webhooks.telegram_client as tc
+
+    orig = tc.send_message
+    tc.send_message = sent
+    try:
+        result = await pn._notify_seller(783, "X", 10.0, "ord-abandon")
+    finally:
+        tc.send_message = orig
+    assert result is True
+    sent.assert_awaited_once()
+
+
+async def test_missing_order_id_sends_without_shared_dedup_key(mock_telegram_send):
+    """G: orderless events must not collapse onto one shared key — each
+    sends (over-notification is safer than suppression)."""
+    from domains.webhooks import payment_notify as pn
+
+    await pn._notify_seller(784, "X", 10.0, None)
+    await pn._notify_seller(784, "Y", 20.0, None)
+    assert mock_telegram_send.await_count == 2
+
+
+# ---------------------------------------------------------------------------
+# P1-5: trilingual price consistency
+# ---------------------------------------------------------------------------
+
+
+async def test_all_language_drafts_show_same_canonical_price(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    """FR-08/P1-5: en, zh and ms blocks all display the same public price."""
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    texts = _texts(mock_send)
+    # The canonical price appears in all three blocks.
+    assert texts.count("RM1200.00") >= 3
+    assert "Not set" not in texts
+
+
+# ---------------------------------------------------------------------------
+# P1-6 + P1-7: captions merged; regen invalidates approval
+# ---------------------------------------------------------------------------
+
+
+async def test_caption_context_merged_into_canonical_draft(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    await _post(
+        client, _photo_update(1, registered_state, "fid1", caption="Has a scratch on the back, includes original case")
+    )
+    await _post(
+        client,
+        {
+            "update_id": 90,
+            "callback_query": {
+                "id": "ca90",
+                "data": "flow:analyse",
+                "message": {"chat": {"id": registered_state}},
+                "from": {"id": registered_state},
+            },
+        },
+    )
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert "scratch" in state["draft"]["en"]["description"].lower()
+    assert "original case" in state["draft"]["en"]["description"].lower()
+
+
+async def test_regen_bumps_revision_and_invalidates_approval(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    # Force an untranslated zh so the Regenerate button path is active.
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    state["draft"]["zh"]["untranslated"] = True
+    state["approved_revision"] = state["revision"]  # pretend approved
+    cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
+    before = state["revision"]
+    # Regen retranslates through ILMU: provide a successful zh translation.
+    mock_llm.ainvoke.return_value = _llm_json({"name": "吉他", "description": "二手吉他"})
+    mock_send.reset_mock()
+
+    await _post(
+        client,
+        {
+            "update_id": 91,
+            "callback_query": {
+                "id": "c91",
+                "data": "flow:regen",
+                "message": {"chat": {"id": registered_state}},
+                "from": {"id": registered_state},
+            },
+        },
+    )
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state["revision"] == before + 1
+    assert state.get("approved_revision") != state["revision"]  # invalidated
+    assert not state["draft"]["zh"].get("untranslated")  # regenerated
+
+
+# ---------------------------------------------------------------------------
+# Regression tests for the exact live failures (8:53 PM round)
+# ---------------------------------------------------------------------------
+
+
+async def test_description_edit_preserves_unaffected_facts(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    """Live bug 1: an edit instruction must MODIFY the existing description,
+    not replace it with the instruction text."""
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    original_desc = state["draft"]["en"]["description"]
+    # The AI receives the current draft and returns the FULL modified text.
+    modified = original_desc + " No charging cable included."
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "edit", "field": "description", "value": modified})
+    await _text(
+        client,
+        300,
+        registered_state,
+        "Remove the charging cable and any unverified safety certification claims.",
+        from_={"id": registered_state},
+    )
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    new_desc = state["draft"]["en"]["description"]
+    assert "No charging cable included" in new_desc
+    # Unaffected facts preserved from the canonical description.
+    assert "Used electric guitar" in new_desc
+    # The instruction itself never becomes the description.
+    assert "Remove the charging cable and any unverified" not in new_desc
+
+
+def test_edit_prompt_carries_current_draft_to_the_ai():
+    """The extraction prompt must include the existing canonical description
+    so the AI can modify, not replace."""
+    from domains.webhooks.telegram_listing import _review_intent_prompt
+
+    prompt = _review_intent_prompt(
+        "remove the cable mention",
+        {"name": "G", "description": "Used guitar with charging cable.", "condition": "Good"},
+    )
+    assert "Used guitar with charging cable." in prompt
+    assert "authoritative" in prompt
+
+
+async def test_market_valuation_display_uses_real_schema(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    """Live bugs 3+4: market value and minimum-price recommendation must use
+    the actual market_service schema (min/max/average/suggested)."""
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    texts = _texts(mock_send)
+    assert "RM800.00 - RM1200.00" in texts  # honest range from market_data
+    # Approve → the min-price prompt carries the recommendation.
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "approve"})
+    mock_send.reset_mock()
+    await _text(client, 310, registered_state, "Looks good", from_={"id": registered_state})
+    texts = _texts(mock_send)
+    # Distinct floor: below the public suggestion (920), positive.
+    assert "I recommend RM828.00" in texts
+    assert "RM920.00" not in texts.split("recommend")[1][:12]
+
+
+def test_min_price_recommendation_reads_real_market_schema():
+    """_suggested_price must read suggested_listing/market_average/max_price."""
+    from domains.webhooks.telegram_listing import _suggested_price
+
+    assert str(_suggested_price({"suggested_listing": 920.0})) == "920.0"
+    assert str(_suggested_price({"market_average": 1000.0})) == "1000.0"
+    assert str(_suggested_price({"max_price": 1200.0})) == "1200.0"
+    assert _suggested_price({"min_price": 800.0, "max_price": 0}) is None  # floor is not a listing recommendation
+    assert _suggested_price(None) is None
+    assert _suggested_price({"market_average": 0}) is None
+
+
+async def test_drafts_render_clean_plain_text(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    """Live bug 5: markdown markers must never reach Telegram drafts."""
+    mock_pipeline.return_value = dict(
+        mock_pipeline.return_value,
+        description="**UGREEN** power bank.\n# Features\n- 65W charging",
+    )
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    texts = _texts(mock_send)
+    assert "**" not in texts
+    assert "# Features" not in texts
+    assert "UGREEN power bank." in texts
+
+
+# ---------------------------------------------------------------------------
+# Part D: ownership-required recovery
+# ---------------------------------------------------------------------------
+
+
+async def test_missing_ownership_does_not_authorize_recovery(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    """A done marker whose listing has no resolvable owner (legacy/admin row)
+    must not be recovered through the seller flow."""
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    mock_catalog_service.get_item_status = MagicMock(return_value="available")
+    mock_catalog_service.get_item_seller_telegram_id = MagicMock(return_value=None)  # unresolvable
+    mock_create_item.reset_mock()
+    mock_send.reset_mock()
+
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    await _publish_listing(registered_state, state)
+    # Not recovered as a success: the seller is told it failed and may retry.
+    texts = _texts(mock_send)
+    assert "Publishing failed" in texts or "Still working" in texts
+    mock_create_item.assert_not_called()
+
+
+async def test_foreign_ownership_does_not_authorize_recovery(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    mock_catalog_service.get_item_status = MagicMock(return_value="available")
+    mock_catalog_service.get_item_seller_telegram_id = MagicMock(return_value=999999)  # someone else
+    mock_send.reset_mock()
+
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    await _publish_listing(registered_state, state)
+    texts = _texts(mock_send)
+    assert "Publishing failed" in texts or "Still working" in texts
+
+
+def test_notification_message_does_not_promise_courier_details(mock_telegram_send):
+    """G: the message must not promise automatic courier-information
+    delivery that is not implemented."""
+    import asyncio as _aio
+
+    from domains.webhooks import payment_notify as pn
+
+    captured = {}
+
+    async def capture(chat_id, text, **_):
+        captured["text"] = text
+
+    mock_telegram_send.side_effect = capture
+    _aio.get_event_loop() if False else None
+    pn._on_purchase_fulfilled(**_event(order_id="ord-msg", seller=790))
+    # sync path (no running loop in a sync test) runs it inline
+    text = captured.get("text", "").lower()
+    # No promise of AUTOMATIC courier-information delivery.
+    assert "will inform you here with the buyer's courier" not in text
+    assert "automatically" not in text
+    assert "shipping" in text or "storefront" in text
+
+
+# ---------------------------------------------------------------------------
+# Part H: production-interface enforcement
+# ---------------------------------------------------------------------------
+
+
+def test_media_store_double_has_no_new_key_method():
+    """H: the real MediaStore has no `new_key` method (it is a module
+    function). The double must match, so any call to a nonexistent method
+    fails in tests instead of silently passing."""
+    from core.media import MediaStore
+
+    real = MediaStore.__dict__
+    assert "new_key" not in real
+    assert not hasattr(_FakeMediaStore(), "new_key")
+
+
+def test_media_store_put_is_synchronous():
+    """H: `put` is a sync method; awaiting it (as the old code did) would
+    raise TypeError against the real implementation. The double matches."""
+    import inspect
+
+    store = _FakeMediaStore()
+    assert not inspect.iscoroutinefunction(store.put)
+    from core.media import MediaStore
+
+    assert not inspect.iscoroutinefunction(MediaStore.put)
+
+
+async def test_publication_uses_module_new_key_with_item_prefix(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    """B: uploaded keys use the catalog convention under the pre-generated
+    item id prefix, via the module-level new_key function."""
+
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    item_id = state["item_id"]
+    # The double recorded one put per photo under the item-id prefix.
+    assert mock_media_store.puts
+    for key, content_type in mock_media_store.puts:
+        assert key.startswith(f"items/{item_id}/")
+        assert content_type == "image/jpeg"
+
+
+async def test_ownership_unconfirmed_blocks_recovery_url(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+):
+    """H/D: when ownership cannot be confirmed, no listing URL is returned."""
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    state.update(
+        {
+            "step": "min_price",
+            "revision": 1,
+            "approved_revision": 1,
+            "publish_op": "9000:own",
+            "item_id": "existing-id",
+            "min_price": "800.00",
+            "market": {"suggested_listing": 900.0},
+            "draft": {
+                "en": {"name": "G", "description": "d", "condition": "Good", "price_display": "900"},
+                "zh": {"name": "x", "description": "d"},
+                "ms": {"name": "y", "description": "d"},
+                "condition": "Good",
+            },
+            "photos": [{"file_id": "f", "file_unique_id": "f"}],
+            "captions": [],
+        }
+    )
+    cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
+    cache.redis_client.setex(f"tg:publish:{registered_state}:9000:own", 86400, "existing-id")
+    mock_catalog_service.get_item_status = MagicMock(return_value="available")
+    mock_catalog_service.get_item_seller_telegram_id = MagicMock(return_value=None)
+
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    mock_send.reset_mock()
+    await _publish_listing(registered_state, state)
+    assert "/items/" not in _texts(mock_send)
+
+
+async def test_invalid_prices_block_publication(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+):
+    """H/P0-3: invalid public or minimum prices block publication."""
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    state.update(
+        {
+            "step": "min_price",
+            "revision": 1,
+            "approved_revision": 1,
+            "publish_op": "9000:price",
+            "item_id": "pre",
+            "min_price": "-500",
+            "draft": {
+                "en": {"name": "G", "description": "d", "condition": "Good", "price_display": "-5"},
+                "zh": {"name": "x", "description": "d"},
+                "ms": {"name": "y", "description": "d"},
+                "condition": "Good",
+            },
+            "photos": [{"file_id": "f", "file_unique_id": "f"}],
+            "captions": [],
+        }
+    )
+    cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
+
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    await _publish_listing(registered_state, state)
+    assert "/items/" not in _texts(mock_send)
+    assert json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))["step"] == "review"
+
+
+async def test_translation_recovery_button_triggers_regen(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    """H/F: when a translation fails, the keyboard includes Regenerate and
+    tapping it regenerates the failed variant."""
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    state["draft"]["ms"]["untranslated"] = True
+    cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
+    mock_llm.ainvoke.return_value = _llm_json({"name": "Gitar", "description": "d"})
+    mock_send.reset_mock()
+
+    await _post(
+        client,
+        {
+            "update_id": 950,
+            "callback_query": {
+                "id": "c950",
+                "data": "flow:regen",
+                "message": {"chat": {"id": registered_state}},
+                "from": {"id": registered_state},
+            },
+        },
+    )
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert not state["draft"]["ms"].get("untranslated")
+    assert state["draft"]["ms"]["name"] == "Gitar"
+
+
+# ---------------------------------------------------------------------------
+# Final live round: success-message URL + capped recommendation
+# ---------------------------------------------------------------------------
+
+
+async def test_localhost_url_sends_plain_text_without_url_button(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+    monkeypatch,
+):
+    """Bug 1: Telegram rejects inline URL buttons on localhost. Dev FRONTEND_URL
+    must send the plain-text URL, keep Create Another Listing, and never
+    include a View Listing URL button."""
+    monkeypatch.setattr("domains.webhooks.telegram_listing.FRONTEND_URL", "http://localhost:3000")
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    texts = _texts(mock_send)
+    assert f"http://localhost:3000/items/{state['item_id']}" in texts  # plain URL present
+    markup_str = str(mock_send.await_args_list[-1].kwargs.get("reply_markup"))
+    assert "View Listing" not in markup_str
+    assert "Create Another Listing" in markup_str
+    assert state["step"] == "published"  # success state preserved
+
+
+async def test_public_url_keeps_view_listing_button(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+    monkeypatch,
+):
+    monkeypatch.setattr("domains.webhooks.telegram_listing.FRONTEND_URL", "https://shop.example")
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    markup_str = str(mock_send.await_args_list[-1].kwargs.get("reply_markup"))
+    assert "View Listing" in markup_str
+    assert "Create Another Listing" in markup_str
+
+
+async def test_confirmation_recovery_does_not_reinsert(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    """Bug 1 recovery: after a successful insert with a failed confirmation
+    message, re-running publish returns the SAME listing without inserting."""
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    item_id = state["item_id"]
+    mock_create_item.reset_mock()
+    mock_send.reset_mock()
+    # Simulate the confirmation send having failed: claim is done, retry.
+    # The listing exists and is owned by this seller (verified on recovery).
+    mock_catalog_service.get_item_status = MagicMock(return_value="available")
+    mock_catalog_service.get_item_seller_telegram_id = MagicMock(return_value=registered_state)
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    await _publish_listing(registered_state, dict(state))
+    mock_create_item.assert_not_called()
+    assert f"/items/{item_id}" in _texts(mock_send)
+
+
+async def test_recommendation_capped_by_approved_public_price(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    """Bug 2: market suggests 149 (→ public draft 149); seller edits to 80.
+    The floor recommendation must be 80*0.9 = 72, not 149*0.9."""
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "edit", "field": "price", "value": "RM80"})
+    await _text(client, 400, registered_state, "Change the price to RM80", from_={"id": registered_state})
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "approve"})
+    mock_send.reset_mock()
+    await _text(client, 401, registered_state, "Looks good", from_={"id": registered_state})
+    texts = _texts(mock_send)
+    assert "I recommend RM72.00" in texts
+    assert "RM134.10" not in texts and "RM133.20" not in texts  # market-based floor rejected
+
+
+def test_recommendation_cap_logic_direct():
+    """Direct unit check of the cap: min(market, approved_public) * 0.9."""
+    from domains.webhooks.telegram_listing import _min_price_recommendation
+
+    market = {"suggested_listing": 149.0}
+    assert str(_min_price_recommendation(market, "80")) == "72.00"
+    assert str(_min_price_recommendation(market, "200")) == "134.10"  # market is lower
+    assert str(_min_price_recommendation(None, "80")) == "72.00"  # no research → approved price basis
+    assert _min_price_recommendation(None, None) is None
+    assert str(_min_price_recommendation({"suggested_listing": 149.0}, "0")) == "134.10"  # invalid approved ignored

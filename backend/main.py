@@ -23,7 +23,7 @@ from domains.catalog import catalog_router as items_router
 from domains.identity import auth_router, user_router
 from domains.negotiation import negotiation_router as chat_router
 from domains.negotiation import register_subscribers
-from domains.webhooks import webhooks_router
+from domains.webhooks import register_payment_subscribers, webhooks_router
 
 # In production we hide the interactive API docs (Swagger UI / ReDoc) and the
 # OpenAPI schema so the full API surface isn't publicly browsable. Set
@@ -230,6 +230,7 @@ app.add_middleware(
 # the app without running the lifespan, and wiring that only exists in production
 # is wiring nobody tests.
 register_subscribers()
+register_payment_subscribers()
 register_providers()
 
 # Include routers

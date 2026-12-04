@@ -56,6 +56,14 @@ def mock_catalog_service(monkeypatch):
     return mock
 
 
+def _seed_legacy_state(chat_id: int, step: str = "phone"):
+    """Seed a Day 1-style onboarding state directly (the legacy phone/email
+    collection flow is retained for resume compatibility; new /start entries
+    use the SPEC-082 consent flow)."""
+    state = {"step": step, "phone": None, "email": None, "telegram_id": chat_id}
+    cache.redis_client.setex(f"tg:state:{chat_id}", 1800, json.dumps(state))
+
+
 def _update(update_id: int, **payload) -> dict:
     body = {"update_id": update_id, **payload}
     if "message" in payload:
@@ -131,11 +139,14 @@ async def test_accepts_valid_secret_and_processes_before_response(
 # ---------------------------------------------------------------------------
 
 
-async def test_start_upserts_seller(client, mock_send, mock_seller_service, mock_catalog_service):
+async def test_start_offers_registration_consent(client, mock_send, mock_seller_service, mock_catalog_service):
+    # SPEC-082 changed behaviour: /start no longer upserts immediately; the
+    # seller must consent first (FR-01). Persistence is covered by
+    # test_telegram_listing_agent.py registration tests.
     await _start(client, 1, chat_id=888)
-    mock_seller_service.upsert_telegram_seller.assert_called_once()
-    args, kwargs = mock_seller_service.upsert_telegram_seller.call_args
-    assert args[0] == 888 or kwargs.get("telegram_id") == 888
+    mock_seller_service.upsert_telegram_seller.assert_not_called()
+    texts = " ".join(str(c.args) for c in mock_send.await_args_list)
+    assert "register" in texts.lower()
 
 
 async def test_repeated_start_idempotent_resume_incomplete_onboarding(
@@ -180,6 +191,8 @@ async def test_start_completed_seller_shows_main_menu(client, mock_send, mock_se
 async def test_phone_prompt_explains_purpose_and_offers_skip(
     client, mock_send, mock_seller_service, mock_catalog_service
 ):
+    _seed_legacy_state(910)
+    mock_send.reset_mock()
     await _start(client, 1, chat_id=910)
     texts = " ".join(str(c.args) for c in mock_send.await_args_list)
     assert "buyer" in texts.lower()  # purpose: buyer inquiries
@@ -187,7 +200,7 @@ async def test_phone_prompt_explains_purpose_and_offers_skip(
 
 
 async def test_skip_phone_advances_to_email(client, mock_send, mock_seller_service, mock_catalog_service):
-    await _start(client, 1, chat_id=911)
+    _seed_legacy_state(911)
     mock_send.reset_mock()
     await _post_webhook(
         client,
@@ -203,7 +216,7 @@ async def test_skip_phone_advances_to_email(client, mock_send, mock_seller_servi
 
 
 async def test_invalid_phone_reprompts(client, mock_send, mock_seller_service, mock_catalog_service):
-    await _start(client, 1, chat_id=912)
+    _seed_legacy_state(912)
     mock_send.reset_mock()
     await _post_webhook(
         client,
@@ -219,7 +232,7 @@ async def test_invalid_phone_reprompts(client, mock_send, mock_seller_service, m
 
 
 async def test_valid_phone_saved_then_email_prompt(client, mock_send, mock_seller_service, mock_catalog_service):
-    await _start(client, 1, chat_id=913)
+    _seed_legacy_state(913)
     mock_send.reset_mock()
     await _post_webhook(
         client,
@@ -233,7 +246,7 @@ async def test_valid_phone_saved_then_email_prompt(client, mock_send, mock_selle
 async def test_skip_email_completes_onboarding_and_shows_menu(
     client, mock_send, mock_seller_service, mock_catalog_service
 ):
-    await _start(client, 1, chat_id=914)
+    _seed_legacy_state(914)
     await _post_webhook(
         client,
         {"update_id": 2, "callback_query": {"id": "c2", "data": "flow:skip", "message": {"chat": {"id": 914}}}},
@@ -250,7 +263,7 @@ async def test_skip_email_completes_onboarding_and_shows_menu(
 
 
 async def test_email_prompt_explains_purpose(client, mock_send, mock_seller_service, mock_catalog_service):
-    await _start(client, 1, chat_id=915)
+    _seed_legacy_state(915)
     await _post_webhook(
         client,
         {"update_id": 2, "callback_query": {"id": "c2", "data": "flow:skip", "message": {"chat": {"id": 915}}}},
@@ -261,19 +274,21 @@ async def test_email_prompt_explains_purpose(client, mock_send, mock_seller_serv
 
 async def test_contact_saved_through_seller_service(client, mock_send, mock_seller_service, mock_catalog_service):
     """Collected phone and email go through SellerService, not direct SQL."""
-    await _start(client, 1, chat_id=916)
+    _seed_legacy_state(916)
     await _post_webhook(
         client,
         {"update_id": 2, "message": {"chat": {"id": 916}, "text": "+60129876543", "from": {"id": 916}}},
     )
+    # Phone is persisted when the flow advances to the email step.
+    phone_kwargs = mock_seller_service.update_seller_contact.call_args.kwargs
+    assert phone_kwargs.get("phone") == "+60129876543"
+    _seed_legacy_state(916, step="email")
     await _post_webhook(
         client,
         {"update_id": 3, "message": {"chat": {"id": 916}, "text": "seller@example.com", "from": {"id": 916}}},
     )
-    mock_seller_service.update_seller_contact.assert_called_once()
-    args, kwargs = mock_seller_service.update_seller_contact.call_args
-    assert "+60129876543" in str(args) + str(kwargs)
-    assert "seller@example.com" in str(args) + str(kwargs)
+    email_kwargs = mock_seller_service.update_seller_contact.call_args.kwargs
+    assert email_kwargs.get("email") == "seller@example.com"
 
 
 # ---------------------------------------------------------------------------
@@ -398,8 +413,9 @@ async def test_first_update_marks_update_id_seen(client, mock_send, mock_seller_
 
 async def test_same_update_delivered_twice_runs_once(client, mock_send, mock_seller_service, mock_catalog_service):
     await _start(client, 5003, chat_id=942)
+    mock_send.reset_mock()
     await _start(client, 5003, chat_id=942)
-    mock_seller_service.upsert_telegram_seller.assert_called_once()
+    mock_send.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------
@@ -430,18 +446,17 @@ async def test_skipped_in_flight_update_causes_no_side_effects(
 async def test_failed_update_releases_claim_and_retry_processes(
     client, mock_send, mock_seller_service, mock_catalog_service, monkeypatch
 ):
-    mock_seller_service.upsert_telegram_seller.side_effect = RuntimeError("db down")
+    mock_send.side_effect = RuntimeError("telegram down")
     res = await _start(client, 6003, chat_id=952)
     assert res.status_code == 500
     # Claim released so Telegram's retry runs the handler again.
     assert cache.redis_client.get("tg:seen:6003") is None
 
-    mock_seller_service.upsert_telegram_seller.side_effect = None
-    mock_seller_service.upsert_telegram_seller.reset_mock()
+    mock_send.side_effect = None
     mock_send.reset_mock()
     res = await _start(client, 6003, chat_id=952)
     assert res.status_code == 200
-    mock_seller_service.upsert_telegram_seller.assert_called_once()
+    mock_send.assert_awaited()
     assert (cache.redis_client.get("tg:seen:6003")) == "done"
 
 
@@ -472,7 +487,8 @@ async def test_ttl_expiry_resumes_incomplete_seller(client, mock_send, mock_sell
     mock_send.reset_mock()
     await _start(client, 2, chat_id=960)
     texts = " ".join(str(c.args) for c in mock_send.await_args_list)
-    assert "phone" in texts.lower()  # resumes onboarding, no DB write
+    assert "register" in texts.lower()  # resumes with consent (no consent given before expiry)
+    mock_seller_service.upsert_telegram_seller.assert_not_called()
 
 
 async def test_ttl_expiry_completed_seller_shows_menu(client, mock_send, mock_seller_service, mock_catalog_service):
@@ -495,7 +511,7 @@ async def test_ttl_expiry_completed_seller_shows_menu(client, mock_send, mock_se
 async def test_skip_both_fields_marks_onboarding_complete(client, mock_send, mock_seller_service, mock_catalog_service):
     """A seller who skips phone and email must still be marked complete in
     DB, so TTL expiry leads to the menu, not a restart."""
-    await _start(client, 1, chat_id=962)
+    _seed_legacy_state(962)
     await _post_webhook(
         client,
         {
@@ -526,7 +542,7 @@ async def test_skip_both_fields_marks_onboarding_complete(client, mock_send, moc
 
 async def test_punctuation_only_phone_rejected(client, mock_send, mock_seller_service, mock_catalog_service):
     """Regression: dashes/spaces used to satisfy the length check."""
-    await _start(client, 1, chat_id=970)
+    _seed_legacy_state(970)
     cache.redis_client.delete("tg:seen:2")
     mock_send.reset_mock()
     await _post_webhook(
@@ -538,7 +554,7 @@ async def test_punctuation_only_phone_rejected(client, mock_send, mock_seller_se
 
 
 async def test_six_digit_phone_rejected(client, mock_send, mock_seller_service, mock_catalog_service):
-    await _start(client, 1, chat_id=971)
+    _seed_legacy_state(971)
     cache.redis_client.delete("tg:seen:2")
     mock_send.reset_mock()
     await _post_webhook(
