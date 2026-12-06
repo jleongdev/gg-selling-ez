@@ -16,11 +16,17 @@ export function SiteHeader() {
   return (
     <header className="border-b border-tan bg-sand">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-        <Link href="/" className="text-xl font-bold text-ink">
+        <Link
+          href="/"
+          className="rounded-md px-2 py-1 text-xl font-bold text-ink transition-colors hover:bg-tan"
+        >
           gg-selling-ez
         </Link>
-        <nav className="flex items-center gap-4 text-sm">
-          <Link href="/browse" className="font-semibold text-ink hover:underline">
+        <nav className="flex items-center gap-1 text-sm">
+          <Link
+            href="/browse"
+            className="rounded-md px-3 py-1.5 font-semibold text-ink transition-colors hover:bg-tan"
+          >
             Browse
           </Link>
 
@@ -28,10 +34,16 @@ export function SiteHeader() {
 
           {!loading && !user && (
             <>
-              <Link href="/login" className="font-semibold text-ink hover:underline">
+              <Link
+                href="/login"
+                className="rounded-md px-3 py-1.5 font-semibold text-ink transition-colors hover:bg-tan"
+              >
                 Sign in
               </Link>
-              <Link href="/register" className="font-semibold text-ink hover:underline">
+              <Link
+                href="/register"
+                className="rounded-md px-3 py-1.5 font-semibold text-ink transition-colors hover:bg-tan"
+              >
                 Register
               </Link>
             </>

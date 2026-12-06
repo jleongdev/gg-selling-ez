@@ -12,9 +12,24 @@
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
 
-/* One flat theme: no rounded corners anywhere. */
-* {
-  border-radius: 0 !important;
+/* Soft, flat theme: a slight curve on anything that reads as a box.
+   Full-bleed bars (header/footer) stay square and are not targeted here. */
+:root {
+  --radius-box: 6px;
+}
+
+div,
+section,
+article,
+aside,
+button,
+input,
+select,
+textarea,
+.btn-primary,
+.btn-secondary,
+.input-base {
+  border-radius: var(--radius-box);
 }
 
 body {
@@ -30,7 +45,7 @@ textarea {
   font: inherit;
 }
 
-/* Buttons and inputs share one simple, square look.
+/* Buttons and inputs share one simple look with slightly rounded corners.
    Text stays high-contrast: cream on coffee, ink on light. */
 .btn-primary {
   background-color: var(--color-coffee);
