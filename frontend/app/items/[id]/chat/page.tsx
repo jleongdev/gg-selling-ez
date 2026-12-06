@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { use, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { MessageContent } from "@/components/chat/message-content";
 import { useItem } from "@/hooks/use-item";
@@ -55,9 +55,8 @@ export default function ChatPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const itemId = decodeURIComponent(
-    (params as unknown as { id?: string })?.id ?? "",
-  );
+  const { id } = use(params);
+  const itemId = decodeURIComponent(id ?? "");
   const { data: item, isPending: itemPending, isError: itemError, error: itemErrorObj } =
     useItem(itemId);
   const { user, loading: authLoading } = useAuth();
