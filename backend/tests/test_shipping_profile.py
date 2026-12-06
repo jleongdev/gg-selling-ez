@@ -148,3 +148,118 @@ def test_payment_message_asks_for_details_when_none_saved(monkeypatch):
     msg = fulfillment._shipping_prompt("user-1", "Desk Lamp", 75)
 
     assert "1. Full Name" in msg
+
+
+# --- Seller notification --------------------------------------------------------
+
+
+def test_complete_shipping_emits_order_shipping_confirmed(monkeypatch):
+    from domains.billing import BillingService
+    from domains.negotiation.tools.payment import collect_shipping_info
+
+    current = {
+        "recipient_name": None,
+        "phone": None,
+        "address": None,
+        "item_id": "item-1",
+        "item_name": "Desk Lamp",
+        "amount": 75,
+    }
+    monkeypatch.setattr(BillingService, "get_order_shipping_for_buyer", staticmethod(lambda *a, **k: current))
+    monkeypatch.setattr(BillingService, "update_order_shipping_for_buyer", staticmethod(lambda *a, **k: True))
+    emitted = []
+    monkeypatch.setattr("core.bus.emit", lambda event, **payload: emitted.append((event, payload)) or 1)
+    context.set_context(user_id="user-1")
+
+    collect_shipping_info.func(order_id="ord-1", recipient_name="Aisyah", phone="0123456789", address="KL")
+
+    assert emitted and emitted[0][0] == "order.shipping_confirmed"
+    payload = emitted[0][1]
+    assert payload["item_id"] == "item-1" and payload["address"] == "KL" and payload["recipient_name"] == "Aisyah"
+
+
+def test_partial_shipping_emits_nothing(monkeypatch):
+    from domains.billing import BillingService
+    from domains.negotiation.tools.payment import collect_shipping_info
+
+    current = {"recipient_name": None, "phone": None, "address": None, "item_id": "item-1"}
+    monkeypatch.setattr(BillingService, "get_order_shipping_for_buyer", staticmethod(lambda *a, **k: current))
+    monkeypatch.setattr(BillingService, "update_order_shipping_for_buyer", staticmethod(lambda *a, **k: True))
+    emitted = []
+    monkeypatch.setattr("core.bus.emit", lambda event, **payload: emitted.append(event) or 1)
+    context.set_context(user_id="user-1")
+
+    collect_shipping_info.func(order_id="ord-1", recipient_name="Aisyah")
+
+    assert emitted == []
+
+
+# --- "yes" is saved by the server, not left to the model ---------------------------
+
+from domains.negotiation import shipping_confirm  # noqa: E402
+
+
+def test_plain_affirmatives_in_three_languages():
+    for text in ("yes", "Yes!", "ok", "yes please", "betul", "boleh", "好的", "是的", "可以"):
+        assert shipping_confirm.is_plain_affirmative(text), text
+    for text in ("no", "yes but change the address", "tak", "不是", "1900", "", "can you do 1900?"):
+        assert not shipping_confirm.is_plain_affirmative(text), text
+
+
+def _orders(monkeypatch, orders):
+    from domains.billing import BillingService
+
+    monkeypatch.setattr(BillingService, "list_orders_for_buyer", staticmethod(lambda uid, **_: orders))
+
+
+def test_yes_saves_profile_details_to_the_pending_order(monkeypatch):
+    _orders(monkeypatch, [{"id": "ord-9", "item_id": "item-1", "item_name": "Guitar", "status": "pending_info"}])
+    monkeypatch.setattr(IdentityService, "get_shipping_profile", staticmethod(lambda uid, **_: SAVED))
+    calls = []
+
+    class FakeTool:
+        @staticmethod
+        def func(**kwargs):
+            calls.append(kwargs)
+            return "Shipping information saved! ..."
+
+    monkeypatch.setattr("domains.negotiation.tools.payment.collect_shipping_info", FakeTool)
+
+    note = shipping_confirm.apply_saved_shipping_on_yes("user-1", "item-1", "yes")
+
+    assert calls == [
+        {
+            "order_id": "ord-9",
+            "recipient_name": "Aisyah Rahman",
+            "phone": "012-345 6789",
+            "address": "12 Jalan Bukit Bintang, 55100 Kuala Lumpur",
+        }
+    ]
+    assert note and "ALREADY saved" in note
+
+
+def test_yes_without_a_pending_order_does_nothing(monkeypatch):
+    _orders(monkeypatch, [{"id": "ord-9", "item_id": "item-1", "status": "confirmed"}])
+    monkeypatch.setattr(IdentityService, "get_shipping_profile", staticmethod(lambda uid, **_: SAVED))
+
+    assert shipping_confirm.apply_saved_shipping_on_yes("user-1", "item-1", "yes") is None
+
+
+def test_yes_without_complete_saved_details_does_nothing(monkeypatch):
+    _orders(monkeypatch, [{"id": "ord-9", "item_id": "item-1", "status": "pending_info"}])
+    monkeypatch.setattr(
+        IdentityService, "get_shipping_profile", staticmethod(lambda uid, **_: {**SAVED, "phone": None})
+    )
+
+    assert shipping_confirm.apply_saved_shipping_on_yes("user-1", "item-1", "yes") is None
+
+
+def test_seller_is_not_notified_without_all_details(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from domains.webhooks import payment_notify as pn
+
+    send = AsyncMock()
+    monkeypatch.setattr("domains.webhooks.telegram_client.send_message", send)
+    pn._on_shipping_confirmed(order_id="o", item_id="i", recipient_name=None, phone=None, address=None)
+    send.assert_not_awaited()

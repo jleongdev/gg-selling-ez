@@ -322,6 +322,20 @@ def collect_shipping_info(
 
         if complete:
             logger.info(f"collect_shipping_info completed order_id={order_id}")
+            # The seller needs to know where to ship. Delivery is someone
+            # else's concern (webhooks sends it to the seller's Telegram).
+            from core import bus
+
+            bus.emit(
+                "order.shipping_confirmed",
+                order_id=order_id,
+                item_id=current.get("item_id"),
+                item_name=current.get("item_name") or "your item",
+                amount=current.get("amount"),
+                recipient_name=merged_name,
+                phone=merged_phone,
+                address=merged_address,
+            )
             return f"Shipping information saved! Your order will be shipped to:\n\n**{merged_name}**\n📞 {merged_phone}\n📍 {merged_address}\n\nYou'll receive updates when your item ships. Thank you for your purchase!"
 
         saved = _join_and(

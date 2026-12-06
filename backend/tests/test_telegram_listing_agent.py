@@ -1630,10 +1630,75 @@ def test_notification_message_does_not_promise_courier_details(mock_telegram_sen
     pn._on_purchase_fulfilled(**_event(order_id="ord-msg", seller=790))
     # sync path (no running loop in a sync test) runs it inline
     text = captured.get("text", "").lower()
-    # No promise of AUTOMATIC courier-information delivery.
+    # It promises what is implemented: the delivery details follow here once
+    # the buyer confirms them (order.shipping_confirmed), and nothing else.
     assert "will inform you here with the buyer's courier" not in text
     assert "automatically" not in text
-    assert "shipping" in text or "storefront" in text
+    assert "if someone makes payment" not in text
+    assert "delivery details" in text
+
+
+def _shipping_event(order_id="ord-ship", **extra):
+    return dict(
+        order_id=order_id,
+        item_id="item-1",
+        item_name="Squier Hello Kitty Electric Guitar",
+        amount=1975.0,
+        recipient_name="Terry",
+        phone="016-509 8986",
+        address="8, Temiang Jaya 4, 31650 Ipoh, Perak",
+        **extra,
+    )
+
+
+def test_confirmed_shipping_details_reach_the_seller(mock_telegram_send, monkeypatch):
+    from domains.webhooks import payment_notify as pn
+
+    catalog = MagicMock()
+    catalog.get_item_seller_telegram_id.return_value = 790
+    monkeypatch.setattr("domains.catalog.CatalogService", catalog)
+
+    pn._on_shipping_confirmed(**_shipping_event())
+
+    chat_id, text = mock_telegram_send.await_args.args[:2]
+    assert chat_id == 790
+    assert "Terry" in text and "016-509 8986" in text and "31650 Ipoh" in text
+    assert "RM1975.00" in text and "Squier Hello Kitty" in text
+    catalog.get_item_seller_telegram_id.assert_called_once_with("item-1")
+
+
+def test_same_shipping_details_are_sent_once_but_a_correction_is_sent(mock_telegram_send, monkeypatch):
+    from domains.webhooks import payment_notify as pn
+
+    catalog = MagicMock()
+    catalog.get_item_seller_telegram_id.return_value = 790
+    monkeypatch.setattr("domains.catalog.CatalogService", catalog)
+
+    pn._on_shipping_confirmed(**_shipping_event(order_id="ord-dup"))
+    pn._on_shipping_confirmed(**_shipping_event(order_id="ord-dup"))
+    assert mock_telegram_send.await_count == 1
+
+    pn._on_shipping_confirmed(**{**_shipping_event(order_id="ord-dup"), "address": "New address, Ipoh"})
+    assert mock_telegram_send.await_count == 2
+
+
+def test_shipping_details_for_an_item_without_a_seller_send_nothing(mock_telegram_send, monkeypatch):
+    from domains.webhooks import payment_notify as pn
+
+    catalog = MagicMock()
+    catalog.get_item_seller_telegram_id.return_value = None
+    monkeypatch.setattr("domains.catalog.CatalogService", catalog)
+
+    pn._on_shipping_confirmed(**_shipping_event(order_id="ord-none"))
+
+    mock_telegram_send.assert_not_awaited()
+
+
+def test_shipping_confirmed_is_wired_on_the_bus():
+    from core import bus
+    from domains.webhooks import payment_notify as pn
+
+    assert pn._on_shipping_confirmed in bus.subscribers("order.shipping_confirmed")
 
 
 # ---------------------------------------------------------------------------

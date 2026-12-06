@@ -27,15 +27,11 @@ logger = logging.getLogger(__name__)
 
 _NOTIFY_TTL_SECONDS = 86400  # done-marker window: longer than Stripe replay risk
 _PENDING_TTL_SECONDS = 1800  # abandoned in-flight claims self-heal after this
-# Accurate about what is implemented: we tell the seller the item sold and
-# that shipping is coordinated with the buyer through the storefront chat.
-# Automatic courier-detail forwarding to sellers is NOT implemented yet
-# (buyer shipping lives on the order; courier recording is a Day 3
-# billing-team feature) — promised nowhere in this message.
+# The buyer confirms delivery details in the storefront chat after paying;
+# `order.shipping_confirmed` then sends them here (see _notify_shipping).
 _SHIPPING_NOTE = (
-    "If someone makes payment for your item, I will inform you here. The "
-    "buyer will provide their shipping details in the storefront chat, and "
-    "our team coordinates the courier process with you from there."
+    "The buyer is confirming their delivery details now. I will send you "
+    "the name, phone number and address here as soon as they do."
 )
 
 
@@ -127,7 +123,89 @@ async def _safe_notify(telegram_id: int, item_name: str, amount: float, order_id
         logger.exception("Seller payment notification failed for chat %s", telegram_id)
 
 
+def _run_inline(coro) -> None:
+    """Run a notification coroutine to completion from a synchronous bus
+    handler, whether or not an event loop is running on this thread."""
+    import asyncio
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        asyncio.run(coro)
+        return
+    import concurrent.futures
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(asyncio.run, coro).result(timeout=30)
+
+
+def _shipping_text(item_name: str, amount, name: str, phone: str, address: str, order_id: str) -> str:
+    price = f" (RM{float(amount):.2f})" if amount not in (None, "") else ""
+    return (
+        f"📦 Ready to ship: '{item_name}'{price}\n\n"
+        "The buyer confirmed their delivery details:\n"
+        f"Name: {name}\n"
+        f"Phone: {phone}\n"
+        f"Address: {address}\n\n"
+        f"Order: {str(order_id)[:8]}"
+    )
+
+
+async def _notify_shipping(telegram_id: int, text: str, order_id: str) -> bool:
+    """Send the delivery details once per order and set of details.
+
+    A buyer who corrects their address after confirming gets the seller a new
+    message; a replay of the same confirmation does not.
+    """
+    import hashlib
+
+    key = f"tg:shipnotified:{order_id}:{hashlib.sha256(text.encode()).hexdigest()[:16]}"
+    if not redis_client.set(key, "pending", ex=_PENDING_TTL_SECONDS, nx=True):
+        return False
+    try:
+        await telegram_client.send_message(telegram_id, text)
+    except Exception:
+        redis_client.delete(key)
+        raise
+    redis_client.set(key, "done", ex=_NOTIFY_TTL_SECONDS)
+    return True
+
+
+def _on_shipping_confirmed(
+    order_id: str,
+    item_id: str | None = None,
+    item_name: str = "your item",
+    amount: float | None = None,
+    recipient_name: str = "",
+    phone: str = "",
+    address: str = "",
+    **_: object,
+) -> None:
+    """Bus subscriber for order.shipping_confirmed: tell the seller where to ship."""
+    if not order_id or not item_id or not (recipient_name and phone and address):
+        return
+    from domains.catalog import CatalogService
+
+    try:
+        seller = CatalogService.get_item_seller_telegram_id(item_id)
+    except Exception:
+        logger.exception("Could not find the seller for item %s", item_id)
+        return
+    if not seller:
+        return
+    text = _shipping_text(item_name, amount, recipient_name, phone, address, order_id)
+
+    async def _safe() -> None:
+        try:
+            await _notify_shipping(int(seller), text, order_id)
+        except Exception:
+            logger.exception("Seller shipping notification failed for chat %s", seller)
+
+    _run_inline(_safe())
+
+
 def register_subscribers() -> None:
     from core import bus
 
     bus.subscribe("purchase.fulfilled", _on_purchase_fulfilled)
+    bus.subscribe("order.shipping_confirmed", _on_shipping_confirmed)

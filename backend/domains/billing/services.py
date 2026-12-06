@@ -96,7 +96,7 @@ class BillingService:
         client = supabase_client or admin_supabase
         res = (
             client.table("orders")
-            .select("recipient_name, phone, address")
+            .select("recipient_name, phone, address, item_id, item_name, amount")
             .eq("id", order_id)
             .eq("buyer_id", user_id)
             .execute()

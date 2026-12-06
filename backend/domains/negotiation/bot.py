@@ -34,6 +34,7 @@ from .knowledge import item_knowledge_card, turn_needs_vision
 from .link_guard import sanitize_payment_links, split_safe_prefix
 from .llm_factory import ProviderInfo, current_provider, get_chat_model, llm_session
 from .memory import ConversationMemory
+from .shipping_confirm import apply_saved_shipping_on_yes
 
 # Import Direct Tools (Unified Single-Agent Architecture - SPEC-079 / ADR-0026)
 from .tools.items import get_item_info, list_all_items, search_items
@@ -381,6 +382,7 @@ def _build_messages(
     files: list = None,
     language: str = None,
     history_data: list[dict] | None = None,
+    system_note: str | None = None,
 ) -> list:
     """
     Build the LangChain message list (history + the new human turn) for an agent call.
@@ -460,6 +462,9 @@ Buyer: {message}"""
     elif should_inject_lang:
         input_message = f"{lang_directive}\n\nBuyer: {message}"
 
+    if system_note:
+        input_message = f"{system_note}\n\n{input_message}"
+
     # Handle files (multimodal - user uploads + item images)
     content_parts = [{"type": "text", "text": input_message}]
 
@@ -518,7 +523,8 @@ async def chat(
     logger.info(f"Customer Agent processing message for user {user_id} (lang={language or 'en'})...")
     async with llm_session() as provider:
         logger.info(f"Turn served by {provider.provider} ({provider.model})")
-        messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history)
+        note = await asyncio.to_thread(apply_saved_shipping_on_yes, user_id, item_id, message)
+        messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history, note)
         result = await _get_customer_agent().ainvoke({"messages": messages})
         agent_response = _extract_text_from_content(result["messages"][-1].content)
         trace = extract_tool_trace(result.get("messages"))
@@ -646,7 +652,8 @@ async def chat_stream(
         # attribution chip while the answer is still generating.
         yield {"provider": provider.as_metadata()}
 
-        messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history)
+        note = await asyncio.to_thread(apply_saved_shipping_on_yes, user_id, item_id, message)
+        messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history, note)
         async for chunk, _metadata in _get_customer_agent().astream({"messages": messages}, stream_mode="messages"):
             # A tool's result is not forwarded to the buyer, but it is half of
             # the trace this turn gets stored with.
