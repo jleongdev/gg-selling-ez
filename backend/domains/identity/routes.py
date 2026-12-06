@@ -107,6 +107,12 @@ def change_password(
     """Change the authenticated user's password (verifies the current password first)."""
     get_user_id_from_body_or_token(user_id, token_user_id)
 
+    # Same floor as registration and password reset (SPEC-085).
+    if len(payload.new_password) < 8:
+        raise HTTPException(status_code=400, detail="New password must be at least 8 characters")
+    if payload.new_password == payload.current_password:
+        raise HTTPException(status_code=400, detail="New password must be different from the current one")
+
     _reauthenticate(user_id, payload.current_password)
 
     try:
@@ -138,6 +144,13 @@ def change_email(
     address does not move until someone clicks it.
     """
     get_user_id_from_body_or_token(user_id, token_user_id)
+
+    new_email = payload.new_email.strip().lower()
+    if "@" not in new_email or "." not in new_email.split("@")[-1] or " " in new_email:
+        raise HTTPException(status_code=400, detail="Enter a valid email address")
+    if new_email == (_get_user_email(user_id) or "").lower():
+        raise HTTPException(status_code=400, detail="That is already your email address")
+    payload.new_email = new_email
 
     session = _reauthenticate(user_id, payload.current_password)
 

@@ -29,6 +29,12 @@ Objectives:
 - After payment, the first message shows saved details and asks for confirmation. When none are saved, it asks for them.
 - The agent calls `get_saved_shipping_details` before it asks for any detail.
 - Shop pages say "sales agent", not "AI".
+- The header shows an account button (display name, else email) that opens `/profile`.
+- `/profile` has separate sections, each with its own save button:
+  - Name.
+  - Delivery details.
+  - Email: needs the current password. The address changes only after the confirmation link.
+  - Password: needs the current password, at least 8 characters, and a value different from the current one. Other sessions sign out.
 
 # Technical Design and Contracts
 
@@ -47,6 +53,7 @@ Objectives:
 - `backend/core/env.py`, `backend/core/schemas.py`
 - `backend/domains/billing/fulfillment.py`
 - `backend/domains/negotiation/tools/payment.py`, `bot.py`, `config.py`
-- `frontend/app/confirm/page.tsx`, `frontend/app/onboarding/page.tsx`, `frontend/lib/profile.ts`
+- `frontend/app/confirm/page.tsx`, `frontend/app/onboarding/page.tsx`, `frontend/app/profile/page.tsx`
+- `frontend/lib/profile.ts`, `frontend/lib/account.ts`, `frontend/components/layout/site-header.tsx`
 - `frontend/components/auth/auth-code-forwarder.tsx`
 - `supabase/templates/*.html`, `supabase/config.toml`, `supabase/migrations/20261207000000_buyer_shipping_profile.sql`

@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogIn, LogOut, Store, UserPlus } from "lucide-react";
+import { LogIn, LogOut, Store, UserCircle, UserPlus } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 
 export function SiteHeader() {
@@ -67,9 +67,20 @@ export function SiteHeader() {
 
           {!loading && user && (
             <>
-              <span className="hidden max-w-[16rem] truncate text-coffee sm:inline">
-                {user.email}
-              </span>
+              <Link
+                href="/profile"
+                aria-label="Your profile"
+                title="Your profile"
+                className="inline-flex max-w-[16rem] items-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold text-ink transition-colors hover:bg-tan sm:px-3"
+              >
+                <UserCircle size={16} aria-hidden="true" className="shrink-0" />
+                <span className="hidden truncate sm:inline">
+                  {typeof user.user_metadata?.display_name === "string" &&
+                  user.user_metadata.display_name
+                    ? user.user_metadata.display_name
+                    : user.email}
+                </span>
+              </Link>
               <button
                 type="button"
                 onClick={onSignOut}
