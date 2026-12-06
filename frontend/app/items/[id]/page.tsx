@@ -1,6 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import { use } from "react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Calendar,
+  CheckCircle,
+  Loader2,
+  MessageCircle,
+  Tag,
+} from "lucide-react";
 
 import ItemGallery from "@/components/item/item-gallery";
 import SellerBadge from "@/components/item/seller-badge";
@@ -32,14 +42,17 @@ function ItemDetail({ item }: ItemDetailProps) {
         <div>
           <h1 className="text-2xl font-bold text-ink">{localized.name}</h1>
           <div className="mt-2 flex flex-wrap gap-2 text-sm text-coffee">
-            <span className="border border-tan bg-sand px-2 py-1">
+            <span className="inline-flex items-center gap-1 border border-tan bg-sand px-2 py-1">
+              <Tag size={14} aria-hidden="true" />
               {conditionLabel(item.condition)}
             </span>
-            <span className="border border-tan bg-sand px-2 py-1">
+            <span className="inline-flex items-center gap-1 border border-tan bg-sand px-2 py-1">
+              <Calendar size={14} aria-hidden="true" />
               Listed {formatDate(item.created_at)}
             </span>
             {sold && (
-              <span className="border border-coffee bg-coffee px-2 py-1 text-cream">
+              <span className="inline-flex items-center gap-1 border border-coffee bg-coffee px-2 py-1 text-cream">
+                <CheckCircle size={14} aria-hidden="true" />
                 Sold
               </span>
             )}
@@ -79,17 +92,19 @@ function ItemDetail({ item }: ItemDetailProps) {
         ) : (
           <Link
             href={`/items/${item.item_id ?? item.id}/chat`}
-            className="btn-primary block px-6 py-3 text-center font-semibold"
+            className="btn-primary inline-flex items-center justify-center gap-2 px-6 py-3 text-center font-semibold"
           >
+            <MessageCircle size={18} aria-hidden="true" />
             Negotiate with AI
           </Link>
         )}
 
         <Link
           href="/browse"
-          className="text-sm font-medium text-coffee underline hover:text-ink"
+          className="inline-flex items-center gap-1 text-sm font-medium text-coffee underline hover:text-ink"
         >
-          &larr; Back to catalog
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to catalog
         </Link>
       </div>
     </div>
@@ -101,13 +116,17 @@ export default function ItemDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const itemId = decodeURIComponent(
-    (params as unknown as { id?: string })?.id ?? "",
-  );
+  const { id } = use(params);
+  const itemId = decodeURIComponent(id ?? "");
   const { data, isPending, isError, error } = useItem(itemId);
 
   if (isPending) {
-    return <p className="text-ink">Loading item…</p>;
+    return (
+      <p className="flex items-center gap-2 text-ink">
+        <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+        Loading item…
+      </p>
+    );
   }
 
   if (isError) {
@@ -119,9 +138,16 @@ export default function ItemDetailPage({
         : "The server is unreachable.";
     return (
       <div className="flex flex-col gap-3">
-        <p className="text-ink">{message}</p>
-        <Link href="/browse" className="text-sm font-medium text-coffee underline">
-          &larr; Back to catalog
+        <p className="flex items-center gap-2 text-ink">
+          <AlertCircle size={18} aria-hidden="true" />
+          {message}
+        </p>
+        <Link
+          href="/browse"
+          className="inline-flex items-center gap-1 text-sm font-medium text-coffee underline"
+        >
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to catalog
         </Link>
       </div>
     );

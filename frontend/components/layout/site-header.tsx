@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { LogIn, LogOut, ShoppingBag, Store, UserPlus } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 
 export function SiteHeader() {
@@ -16,23 +17,42 @@ export function SiteHeader() {
   return (
     <header className="border-b border-tan bg-sand">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-        <Link href="/" className="text-xl font-bold text-ink">
+        <Link
+          href="/"
+          className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2 py-1 text-xl font-bold text-ink transition-colors hover:bg-tan"
+        >
+          <ShoppingBag size={20} aria-hidden="true" />
           gg-selling-ez
         </Link>
-        <nav className="flex items-center gap-4 text-sm">
-          <Link href="/browse" className="font-semibold text-ink hover:underline">
-            Browse
+        <nav className="flex shrink-0 items-center gap-1 text-sm">
+          <Link
+            href="/browse"
+            aria-label="Browse"
+            className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold text-ink transition-colors hover:bg-tan sm:px-3"
+          >
+            <Store size={16} aria-hidden="true" />
+            <span className="hidden sm:inline">Browse</span>
           </Link>
 
           {loading && <span className="text-coffee">…</span>}
 
           {!loading && !user && (
             <>
-              <Link href="/login" className="font-semibold text-ink hover:underline">
-                Sign in
+              <Link
+                href="/login"
+                aria-label="Sign in"
+                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold text-ink transition-colors hover:bg-tan sm:px-3"
+              >
+                <LogIn size={16} aria-hidden="true" />
+                <span className="hidden sm:inline">Sign in</span>
               </Link>
-              <Link href="/register" className="font-semibold text-ink hover:underline">
-                Register
+              <Link
+                href="/register"
+                aria-label="Register"
+                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold text-ink transition-colors hover:bg-tan sm:px-3"
+              >
+                <UserPlus size={16} aria-hidden="true" />
+                <span className="hidden sm:inline">Register</span>
               </Link>
             </>
           )}
@@ -45,9 +65,11 @@ export function SiteHeader() {
               <button
                 type="button"
                 onClick={onSignOut}
-                className="btn-secondary px-3 py-1 font-semibold"
+                aria-label="Sign out"
+                className="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 font-semibold sm:px-3"
               >
-                Sign out
+                <LogOut size={16} aria-hidden="true" />
+                <span className="hidden sm:inline">Sign out</span>
               </button>
             </>
           )}

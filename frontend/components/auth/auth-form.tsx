@@ -2,6 +2,16 @@
 
 import { useCallback, useState, type FormEvent } from "react";
 import Link from "next/link";
+import {
+  AlertCircle,
+  KeyRound,
+  Loader2,
+  LogIn,
+  Lock,
+  Mail,
+  MailCheck,
+  UserPlus,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { login, register } from "@/lib/auth";
 import { useAuth } from "@/lib/auth-context";
@@ -89,15 +99,19 @@ export function AuthForm({
   if (registered) {
     return (
       <div className="border border-tan bg-sand p-6">
-        <h2 className="text-lg font-bold text-ink">Check your email</h2>
+        <h2 className="flex items-center gap-2 text-lg font-bold text-ink">
+          <MailCheck size={18} aria-hidden="true" />
+          Check your email
+        </h2>
         <p className="mt-2 text-sm text-coffee">
           We sent a confirmation link to{" "}
           <strong className="text-ink">{email}</strong>. Open it, then sign in.
         </p>
         <Link
           href="/login"
-          className="btn-primary mt-4 inline-block px-5 py-2 font-semibold"
+          className="btn-primary mt-4 inline-flex items-center gap-2 px-5 py-2 font-semibold"
         >
+          <LogIn size={16} aria-hidden="true" />
           Go to sign in
         </Link>
       </div>
@@ -109,14 +123,18 @@ export function AuthForm({
       {error && (
         <p
           role="alert"
-          className="border border-bark bg-sand px-3 py-2 text-sm font-medium text-ink"
+          className="flex items-center gap-2 border border-bark bg-sand px-3 py-2 text-sm font-medium text-ink"
         >
+          <AlertCircle size={16} aria-hidden="true" className="shrink-0" />
           {error}
         </p>
       )}
 
       <label>
-        <span className="mb-1 block text-sm font-semibold text-ink">Email</span>
+        <span className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink">
+          <Mail size={15} aria-hidden="true" />
+          Email
+        </span>
         <input
           className="input-base"
           type="email"
@@ -129,7 +147,10 @@ export function AuthForm({
       </label>
 
       <label>
-        <span className="mb-1 block text-sm font-semibold text-ink">Password</span>
+        <span className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink">
+          <Lock size={15} aria-hidden="true" />
+          Password
+        </span>
         <input
           className="input-base"
           type="password"
@@ -145,8 +166,9 @@ export function AuthForm({
         <div className="text-sm">
           <Link
             href="/forgot-password"
-            className="font-medium text-coffee underline hover:text-ink"
+            className="inline-flex items-center gap-1 font-medium text-coffee underline hover:text-ink"
           >
+            <KeyRound size={14} aria-hidden="true" />
             Forgot your password?
           </Link>
         </div>
@@ -154,7 +176,8 @@ export function AuthForm({
 
       {mode === "register" && (
         <label>
-          <span className="mb-1 block text-sm font-semibold text-ink">
+          <span className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink">
+            <Lock size={15} aria-hidden="true" />
             Confirm password
           </span>
           <input
@@ -173,9 +196,16 @@ export function AuthForm({
 
       <button
         type="submit"
-        className="btn-primary px-6 py-2 font-semibold"
+        className="btn-primary inline-flex items-center justify-center gap-2 px-6 py-2 font-semibold"
         disabled={pending}
       >
+        {pending ? (
+          <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+        ) : mode === "login" ? (
+          <LogIn size={16} aria-hidden="true" />
+        ) : (
+          <UserPlus size={16} aria-hidden="true" />
+        )}
         {pending
           ? mode === "login"
             ? "Signing in…"

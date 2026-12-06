@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Calendar, Check, Store } from "lucide-react";
 import type { Item } from "@/lib/types";
 import { effectivePrice, isSold, localizedItem, parseImages } from "@/lib/items";
 import { conditionLabel, formatDate, formatMYR } from "@/lib/format";
@@ -25,7 +26,8 @@ export function ItemCard({ item }: { item: Item }) {
           </div>
         )}
         {sold && (
-          <span className="absolute left-0 top-0 bg-coffee px-2 py-1 text-xs font-bold uppercase text-cream">
+          <span className="absolute left-0 top-0 inline-flex items-center gap-1 bg-coffee px-2 py-1 text-xs font-bold uppercase text-cream">
+            <Check size={12} aria-hidden="true" />
             Sold
           </span>
         )}
@@ -40,11 +42,19 @@ export function ItemCard({ item }: { item: Item }) {
             <span className="text-sm text-coffee line-through">{formatMYR(item.price)}</span>
           )}
         </div>
-        <div className="mt-1 text-xs text-coffee">
-          {conditionLabel(condition)} · {formatDate(item.created_at)}
+        <div className="mt-1 flex items-center gap-1 text-xs text-coffee">
+          <Calendar size={12} aria-hidden="true" className="shrink-0" />
+          <span>
+            {conditionLabel(condition)} · {formatDate(item.created_at)}
+          </span>
         </div>
-        <div className="mt-1 truncate text-xs text-coffee">
-          {item.seller_display_name ? `Sold by ${item.seller_display_name}` : "Consignment item"}
+        <div className="mt-1 flex items-center gap-1 text-xs text-coffee">
+          <Store size={12} aria-hidden="true" className="shrink-0" />
+          <span className="truncate">
+            {item.seller_display_name
+              ? `Sold by ${item.seller_display_name}`
+              : "Consignment item"}
+          </span>
         </div>
       </div>
     </Link>
