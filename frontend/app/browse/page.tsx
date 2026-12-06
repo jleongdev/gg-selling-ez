@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { AlertCircle, Loader2, Store } from "lucide-react";
 import { useCatalog } from "@/hooks/use-catalog";
 import { CatalogToolbar } from "@/components/catalog/catalog-toolbar";
 import { ItemGrid } from "@/components/catalog/item-grid";
@@ -22,12 +23,20 @@ export default function CatalogPage() {
     <div>
       <div className="mb-4 flex items-end justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-ink">Browse items</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-ink">
+            <Store size={24} aria-hidden="true" />
+            Browse items
+          </h1>
           <p className="text-sm text-coffee">
             Second-hand listings. Chat with the AI to negotiate a price.
           </p>
         </div>
-        {isFetching && !isPending && <span className="text-xs text-coffee">Refreshing…</span>}
+        {isFetching && !isPending && (
+          <span className="flex items-center gap-1 text-xs text-coffee">
+            <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+            Refreshing…
+          </span>
+        )}
       </div>
 
       <CatalogToolbar
@@ -37,11 +46,19 @@ export default function CatalogPage() {
         onStatusChange={setStatus}
       />
 
-      {isPending && <div className="border border-tan bg-sand p-10 text-center text-ink">Loading items…</div>}
+      {isPending && (
+        <div className="flex items-center justify-center gap-2 border border-tan bg-sand p-10 text-center text-ink">
+          <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+          Loading items…
+        </div>
+      )}
 
       {isError && (
         <div className="border border-bark bg-sand p-6 text-center">
-          <p className="font-semibold text-ink">Could not load items</p>
+          <p className="flex items-center justify-center gap-2 font-semibold text-ink">
+            <AlertCircle size={18} aria-hidden="true" />
+            Could not load items
+          </p>
           <p className="mt-1 text-sm text-coffee">
             {error instanceof ApiError ? error.message : "The server is unreachable."}
           </p>

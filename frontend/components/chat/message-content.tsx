@@ -6,6 +6,7 @@
 // allowlist before any external link is rendered. Everything else stays text.
 
 import type { ReactNode } from "react";
+import { ExternalLink } from "lucide-react";
 
 const ALLOWED_LINK_HOSTS = new Set(["checkout.stripe.com", "buy.stripe.com"]);
 
@@ -59,6 +60,11 @@ export function MessageContent({ content }: { content: string }) {
           className="font-semibold text-coffee underline underline-offset-2 hover:text-ink"
         >
           {markdownLabel ?? rawUrl}
+          <ExternalLink
+            size={12}
+            aria-hidden="true"
+            className="ml-0.5 inline align-baseline"
+          />
         </a>,
       );
     } else {

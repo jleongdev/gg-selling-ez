@@ -2,6 +2,17 @@
 
 import { use, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Bot,
+  CreditCard,
+  History,
+  Loader2,
+  Send,
+  Tag,
+  User,
+} from "lucide-react";
 import { MessageContent } from "@/components/chat/message-content";
 import { useItem } from "@/hooks/use-item";
 import { useAuth } from "@/lib/auth-context";
@@ -348,19 +359,29 @@ export default function ChatPage({
 
   // --- Guards --------------------------------------------------------------
   if (itemPending || authLoading) {
-    return <p className="text-ink">Loading chat…</p>;
+    return (
+      <p className="flex items-center gap-2 text-ink">
+        <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+        Loading chat…
+      </p>
+    );
   }
 
   if (itemError || !item) {
     return (
       <div className="flex flex-col gap-3">
-        <p className="text-ink">
+        <p className="flex items-center gap-2 text-ink">
+          <AlertCircle size={18} aria-hidden="true" />
           {itemErrorObj instanceof ApiError
             ? itemErrorObj.message
             : "This item could not be loaded."}
         </p>
-        <Link href="/browse" className="text-sm font-medium text-coffee underline">
-          &larr; Back to catalog
+        <Link
+          href="/browse"
+          className="inline-flex items-center gap-1 text-sm font-medium text-coffee underline"
+        >
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to catalog
         </Link>
       </div>
     );
@@ -388,9 +409,10 @@ export default function ChatPage({
         </div>
         <Link
           href={`/items/${itemId}`}
-          className="mt-6 inline-block text-sm font-medium text-coffee underline"
+          className="inline-flex items-center gap-1 text-sm font-medium text-coffee underline"
         >
-          &larr; Back to item
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to item
         </Link>
       </div>
     );
@@ -407,12 +429,14 @@ export default function ChatPage({
       <div className="flex items-center justify-between gap-3">
         <Link
           href={`/items/${item.item_id}`}
-          className="text-sm font-medium text-coffee underline hover:text-ink"
+          className="inline-flex items-center gap-1 text-sm font-medium text-coffee underline hover:text-ink"
         >
-          &larr; Back to item
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to item
         </Link>
         {!aiEnabled && (
-          <span className="border border-coffee bg-sand px-2 py-1 text-xs font-semibold text-ink">
+          <span className="inline-flex items-center gap-1 border border-coffee bg-sand px-2 py-1 text-xs font-semibold text-ink">
+            <User size={13} aria-hidden="true" />
             A human seller has taken over
           </span>
         )}
@@ -435,7 +459,8 @@ export default function ChatPage({
           </p>
         </div>
         <div className="text-right">
-          <div className="text-xs font-semibold uppercase tracking-wide text-coffee">
+          <div className="flex items-center justify-end gap-1 text-xs font-semibold uppercase tracking-wide text-coffee">
+            <Tag size={13} aria-hidden="true" />
             Current price
           </div>
           <div className="text-lg font-bold text-ink">{formatMYR(currentPrice)}</div>
@@ -452,17 +477,25 @@ export default function ChatPage({
               type="button"
               onClick={onLoadOlder}
               disabled={loadingOlder}
-              className="btn-secondary px-3 py-1 text-xs font-semibold"
+              className="btn-secondary inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold"
             >
+              {loadingOlder ? (
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <History size={13} aria-hidden="true" />
+              )}
               {loadingOlder ? "Loading…" : "Load older messages"}
             </button>
           </div>
         )}
 
         {messages.length === 0 && !sending && (
-          <p className="border border-tan bg-sand px-4 py-3 text-sm text-ink">
-            Ask the AI seller anything about this item, or send an offer. It
-            replies in English, Malay or Chinese.
+          <p className="flex items-start gap-2 border border-tan bg-sand px-4 py-3 text-sm text-ink">
+            <Bot size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-coffee" />
+            <span>
+              Ask the AI seller anything about this item, or send an offer. It
+              replies in English, Malay or Chinese.
+            </span>
           </p>
         )}
 
@@ -484,8 +517,18 @@ export default function ChatPage({
                     : "chat-bubble--seller"
                 }`}
               >
-                <div className="mb-1 text-xs font-semibold uppercase tracking-wide opacity-80">
-                  {message.role === "user" ? "You" : "AI seller"}
+                <div className="mb-1 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide opacity-80">
+                  {message.role === "user" ? (
+                    <>
+                      <User size={12} aria-hidden="true" />
+                      You
+                    </>
+                  ) : (
+                    <>
+                      <Bot size={12} aria-hidden="true" />
+                      AI seller
+                    </>
+                  )}
                 </div>
                 <MessageContent content={message.content || (sending ? "…" : "")} />
               </li>
@@ -511,8 +554,9 @@ export default function ChatPage({
       {errorText && (
         <p
           role="alert"
-          className="border border-bark bg-sand px-4 py-2 text-sm font-medium text-ink"
+          className="flex items-center gap-2 border border-bark bg-sand px-4 py-2 text-sm font-medium text-ink"
         >
+          <AlertCircle size={16} aria-hidden="true" className="shrink-0" />
           {errorText}
         </p>
       )}
@@ -529,8 +573,13 @@ export default function ChatPage({
               type="button"
               onClick={onCheckout}
               disabled={checkoutPending}
-              className="btn-primary px-4 py-2 text-sm font-semibold"
+              className="btn-primary inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold"
             >
+              {checkoutPending ? (
+                <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <CreditCard size={15} aria-hidden="true" />
+              )}
               {checkoutPending ? "Starting…" : `Pay ${formatMYR(currentPrice)}`}
             </button>
           )}
@@ -553,9 +602,14 @@ export default function ChatPage({
         />
         <button
           type="submit"
-          className="btn-primary px-5 py-2 font-semibold"
+          className="btn-primary inline-flex items-center gap-2 px-5 py-2 font-semibold"
           disabled={!canSend || sold}
         >
+          {sending ? (
+            <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Send size={16} aria-hidden="true" />
+          )}
           Send
         </button>
       </form>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { AlertCircle, LogIn, UserPlus } from "lucide-react";
 import { AuthForm } from "@/components/auth/auth-form";
 
 // GET /auth/callback 302s here with ?error=... on a failed email link or OAuth.
@@ -32,7 +33,10 @@ export default function LoginPage() {
 
   return (
     <div className="mx-auto max-w-md py-12">
-      <h1 className="text-2xl font-bold text-ink">Sign in</h1>
+      <h1 className="flex items-center gap-2 text-2xl font-bold text-ink">
+        <LogIn size={24} aria-hidden="true" />
+        Sign in
+      </h1>
       <p className="mt-1 mb-6 text-sm text-coffee">
         Sign in to negotiate prices and buy items.
       </p>
@@ -40,8 +44,9 @@ export default function LoginPage() {
       {callbackError && (
         <p
           role="alert"
-          className="mb-4 border border-bark bg-sand px-3 py-2 text-sm font-medium text-ink"
+          className="mb-4 flex items-center gap-2 border border-bark bg-sand px-3 py-2 text-sm font-medium text-ink"
         >
+          <AlertCircle size={16} aria-hidden="true" className="shrink-0" />
           {callbackError}
         </p>
       )}
@@ -49,7 +54,11 @@ export default function LoginPage() {
       <AuthForm mode="login" nextPath={nextPath} />
       <p className="mt-4 text-sm text-coffee">
         No account yet?{" "}
-        <Link href="/register" className="font-semibold underline">
+        <Link
+          href="/register"
+          className="inline-flex items-center gap-1 font-semibold underline"
+        >
+          <UserPlus size={14} aria-hidden="true" />
           Register
         </Link>
       </p>

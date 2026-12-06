@@ -2,6 +2,14 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
+import {
+  AlertCircle,
+  CheckCircle,
+  KeyRound,
+  Loader2,
+  LogIn,
+  Lock,
+} from "lucide-react";
 import { resetPassword } from "@/lib/auth";
 import { ApiError } from "@/lib/errors";
 
@@ -50,21 +58,28 @@ export default function ResetPasswordPage() {
 
   return (
     <div className="mx-auto max-w-md py-12">
-      <h1 className="text-2xl font-bold text-ink">Set a new password</h1>
+      <h1 className="flex items-center gap-2 text-2xl font-bold text-ink">
+        <KeyRound size={24} aria-hidden="true" />
+        Set a new password
+      </h1>
       <p className="mt-1 mb-6 text-sm text-coffee">
         Choose a new password for your account.
       </p>
 
       {done ? (
         <div className="border border-tan bg-sand p-6">
-          <h2 className="text-lg font-bold text-ink">Password updated</h2>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-ink">
+            <CheckCircle size={18} aria-hidden="true" />
+            Password updated
+          </h2>
           <p className="mt-2 text-sm text-coffee">
             Sign in with your new password. Other sessions have been signed out.
           </p>
           <Link
             href="/login"
-            className="btn-primary mt-4 inline-block px-5 py-2 font-semibold"
+            className="btn-primary mt-4 inline-flex items-center gap-2 px-5 py-2 font-semibold"
           >
+            <LogIn size={16} aria-hidden="true" />
             Go to sign in
           </Link>
         </div>
@@ -73,14 +88,16 @@ export default function ResetPasswordPage() {
           {error && (
             <p
               role="alert"
-              className="border border-bark bg-sand px-3 py-2 text-sm font-medium text-ink"
+              className="flex items-center gap-2 border border-bark bg-sand px-3 py-2 text-sm font-medium text-ink"
             >
+              <AlertCircle size={16} aria-hidden="true" className="shrink-0" />
               {error}
             </p>
           )}
 
           <label>
-            <span className="mb-1 block text-sm font-semibold text-ink">
+            <span className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink">
+              <Lock size={15} aria-hidden="true" />
               New password
             </span>
             <input
@@ -95,7 +112,8 @@ export default function ResetPasswordPage() {
           </label>
 
           <label>
-            <span className="mb-1 block text-sm font-semibold text-ink">
+            <span className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink">
+              <Lock size={15} aria-hidden="true" />
               Confirm password
             </span>
             <input
@@ -111,9 +129,14 @@ export default function ResetPasswordPage() {
 
           <button
             type="submit"
-            className="btn-primary px-6 py-2 font-semibold"
+            className="btn-primary inline-flex items-center justify-center gap-2 px-6 py-2 font-semibold"
             disabled={pending}
           >
+            {pending ? (
+              <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <CheckCircle size={16} aria-hidden="true" />
+            )}
             {pending ? "Updating…" : "Update password"}
           </button>
         </form>
@@ -121,7 +144,11 @@ export default function ResetPasswordPage() {
 
       <p className="mt-4 text-sm text-coffee">
         Need a new link?{" "}
-        <Link href="/forgot-password" className="font-semibold underline">
+        <Link
+          href="/forgot-password"
+          className="inline-flex items-center gap-1 font-semibold underline"
+        >
+          <KeyRound size={14} aria-hidden="true" />
           Request another
         </Link>
       </p>

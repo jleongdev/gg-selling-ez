@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Image as ImageIcon } from "lucide-react";
 
 interface ItemGalleryProps {
   images: string[];
@@ -22,8 +23,9 @@ export default function ItemGallery({ images, alt }: ItemGalleryProps) {
             className="h-full w-full object-cover"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center text-6xl text-coffee">
-            No photo
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-coffee">
+            <ImageIcon size={48} aria-hidden="true" />
+            <span className="text-sm">No photo</span>
           </div>
         )}
       </div>

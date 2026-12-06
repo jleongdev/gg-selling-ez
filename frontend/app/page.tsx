@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LogIn, Play, Send, ShoppingCart, Store } from "lucide-react";
 
 const TELEGRAM_INVITE_URL = "https://t.me/gg_selling_ez_bot";
 
@@ -22,9 +23,7 @@ export default function LandingPage() {
         {/* Video placeholder */}
         <div className="aspect-video w-full max-w-3xl border border-tan bg-sand">
           <div className="flex h-full flex-col items-center justify-center gap-2 text-coffee">
-            <span className="text-4xl" aria-hidden="true">
-              ▶
-            </span>
+            <Play size={40} aria-hidden="true" />
             <span className="text-sm font-semibold">Demo video coming soon</span>
           </div>
         </div>
@@ -38,6 +37,7 @@ export default function LandingPage() {
 
         <div className="mx-auto mt-8 grid max-w-3xl gap-6 sm:grid-cols-2">
           <div className="flex flex-col items-center gap-4 border border-tan bg-sand p-8">
+            <Store size={32} aria-hidden="true" className="text-coffee" />
             <h3 className="text-xl font-bold text-ink">Start Selling</h3>
             <p className="text-sm text-coffee">
               List your items through our Telegram bot and let the AI handle the
@@ -47,13 +47,15 @@ export default function LandingPage() {
               href={TELEGRAM_INVITE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-primary px-8 py-2.5 text-lg font-semibold"
+              className="btn-primary inline-flex items-center gap-2 px-8 py-2.5 text-lg font-semibold"
             >
+              <Send size={18} aria-hidden="true" />
               Start Selling on Telegram
             </a>
           </div>
 
           <div className="flex flex-col items-center gap-4 border border-tan bg-sand p-8">
+            <ShoppingCart size={32} aria-hidden="true" className="text-coffee" />
             <h3 className="text-xl font-bold text-ink">Start Buying</h3>
             <p className="text-sm text-coffee">
               Sign in to your buyer account, browse the catalogue, and negotiate
@@ -61,8 +63,9 @@ export default function LandingPage() {
             </p>
             <Link
               href="/login"
-              className="btn-secondary px-8 py-2.5 text-lg font-semibold"
+              className="btn-secondary inline-flex items-center gap-2 px-8 py-2.5 text-lg font-semibold"
             >
+              <LogIn size={18} aria-hidden="true" />
               Start Buying
             </Link>
           </div>
