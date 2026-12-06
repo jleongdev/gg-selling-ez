@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { LogIn, Play, Send, ShoppingCart, Store } from "lucide-react";
+import { Play, Send, ShoppingCart, Store } from "lucide-react";
 import { AuthCodeForwarder } from "@/components/auth/auth-code-forwarder";
 
 const TELEGRAM_INVITE_URL = "https://t.me/gg_selling_ez_bot";
@@ -60,14 +60,14 @@ export default function LandingPage() {
             <ShoppingCart size={32} aria-hidden="true" className="text-coffee" />
             <h3 className="text-xl font-bold text-ink">Start Buying</h3>
             <p className="text-sm text-coffee">
-              Sign in to your buyer account, browse the catalogue, and negotiate
-              a price.
+              Browse the catalogue, then sign in when you want to negotiate a
+              price.
             </p>
             <Link
-              href="/login"
+              href="/browse"
               className="btn-secondary inline-flex items-center gap-2 px-8 py-2.5 text-lg font-semibold"
             >
-              <LogIn size={18} aria-hidden="true" />
+              <Store size={18} aria-hidden="true" />
               Start Buying
             </Link>
           </div>

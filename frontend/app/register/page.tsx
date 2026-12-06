@@ -1,10 +1,21 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { LogIn, UserPlus } from "lucide-react";
 import { AuthForm } from "@/components/auth/auth-form";
+import { useAuth } from "@/lib/auth-context";
 
 export default function RegisterPage() {
+  const router = useRouter();
+  const { user, loading } = useAuth();
+
+  // Already signed in: registering again makes no sense, so go shopping.
+  useEffect(() => {
+    if (!loading && user) router.replace("/browse");
+  }, [loading, user, router]);
+
   return (
     <div className="mx-auto max-w-md py-12">
       <h1 className="flex items-center gap-2 text-2xl font-bold text-ink">
