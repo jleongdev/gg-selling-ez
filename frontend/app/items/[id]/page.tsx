@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { use } from "react";
 
 import ItemGallery from "@/components/item/item-gallery";
 import SellerBadge from "@/components/item/seller-badge";
@@ -101,9 +102,8 @@ export default function ItemDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const itemId = decodeURIComponent(
-    (params as unknown as { id?: string })?.id ?? "",
-  );
+  const { id } = use(params);
+  const itemId = decodeURIComponent(id ?? "");
   const { data, isPending, isError, error } = useItem(itemId);
 
   if (isPending) {
