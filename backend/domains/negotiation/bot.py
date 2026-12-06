@@ -285,19 +285,19 @@ def _extract_text_from_content(content) -> str:
 LANGUAGE_DIRECTIVES = {
     "ms": (
         "SYSTEM LANGUAGE DIRECTIVE:\n"
-        "The user's preferred language setting is Bahasa Melayu (ms).\n"
+        "The buyer is writing in Bahasa Melayu (ms).\n"
         "You MUST respond in natural, friendly Malaysian Bahasa Melayu (santai dan mesra). "
         "Do not default to English. Negotiate, answer questions, and converse entirely in Bahasa Melayu."
     ),
     "zh": (
         "SYSTEM LANGUAGE DIRECTIVE:\n"
-        "The user's preferred language setting is Simplified Chinese (zh).\n"
+        "The buyer is writing in Chinese (zh).\n"
         "You MUST respond in natural, friendly Simplified Chinese (简体中文). "
         "Do not default to English. Negotiate, answer questions, and converse entirely in Simplified Chinese."
     ),
     "en": (
         "SYSTEM LANGUAGE DIRECTIVE:\n"
-        "The user's preferred language setting is English (en).\n"
+        "The buyer is writing in English (en).\n"
         "You MUST respond in natural, friendly Malaysian English / Manglish."
     ),
 }
@@ -405,7 +405,10 @@ def _build_messages(
         else:
             _replay_ai_turn(messages, msg, with_trace=index in traced)
 
-    target_lang = (language or get_user_language() or "en").lower().strip()
+    # Reply in the buyer's own language; the profile setting is only the fallback.
+    from .language import conversation_language
+
+    target_lang = conversation_language(message, history_data, language or get_user_language())
     lang_directive = LANGUAGE_DIRECTIVES.get(target_lang, LANGUAGE_DIRECTIVES["en"])
     should_inject_lang = (language is not None) or (target_lang in ("ms", "zh"))
 
