@@ -64,6 +64,13 @@ def _llm_json(payload: dict):
     return msg
 
 
+def _llm_translation(name: str, description: str):
+    """An assistant message in the tagged translation format."""
+    msg = MagicMock()
+    msg.content = f"[[NAME]]\n{name}\n[[DESCRIPTION]]\n{description}"
+    return msg
+
+
 async def _post(client, body: dict):
     return await client.post("/webhooks/telegram", content=json.dumps(body), headers={HEADER: SECRET})
 
@@ -308,20 +315,54 @@ async def test_multiple_resolutions_of_same_image_deduped(
     assert len(state["photos"]) == 1
 
 
+@pytest.fixture
+def album_analysis(monkeypatch):
+    """Album photos start the analysis themselves; stub it and the settle wait."""
+    from unittest.mock import AsyncMock
+
+    from domains.webhooks import telegram_listing
+
+    monkeypatch.setattr(telegram_listing, "ALBUM_SETTLE_SECONDS", 0.05)
+    started = AsyncMock()
+    monkeypatch.setattr(telegram_listing, "start_analysis", started)
+    return started
+
+
+async def _album(client, chat_id, ids, group):
+    import asyncio
+
+    return await asyncio.gather(
+        *(_post(client, _photo_update(i, chat_id, fid, group=group)) for i, fid in enumerate(ids, 1))
+    )
+
+
 async def test_media_group_aggregates_separate_updates(
-    client, mock_send, mock_seller_service, mock_catalog_service, registered_state
+    client, mock_send, mock_seller_service, mock_catalog_service, registered_state, album_analysis
 ):
-    await _post(client, _photo_update(1, registered_state, "g1", group="mg1"))
-    await _post(client, _photo_update(2, registered_state, "g2", group="mg1"))
+    await _album(client, registered_state, ["g1", "g2", "g3"], "mg1")
+
     state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
-    assert len(state["photos"]) == 2
+    assert len(state["photos"]) == 3
+    album_analysis.assert_awaited_once()
+    texts = _texts(mock_send)
+    assert "Got 3 photos" in texts and "Got photo" not in texts
+
+
+async def test_album_over_the_limit_keeps_four_and_says_so(
+    client, mock_send, mock_seller_service, mock_catalog_service, registered_state, album_analysis
+):
+    await _album(client, registered_state, ["h1", "h2", "h3", "h4", "h5", "h6"], "mg2")
+
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert len(state["photos"]) == 4
+    assert "skipped 2" in _texts(mock_send)
+    album_analysis.assert_awaited_once()
 
 
 async def test_duplicate_media_group_update_does_not_duplicate_photo(
-    client, mock_send, mock_seller_service, mock_catalog_service, registered_state
+    client, mock_send, mock_seller_service, mock_catalog_service, registered_state, album_analysis
 ):
-    await _post(client, _photo_update(1, registered_state, "g1", group="mg1"))
-    await _post(client, _photo_update(1, registered_state, "g1", group="mg1"))
+    await _album(client, registered_state, ["g1", "g1"], "mg3")
     state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
     assert len(state["photos"]) == 1
 
@@ -1375,7 +1416,7 @@ async def test_regen_bumps_revision_and_invalidates_approval(
     cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
     before = state["revision"]
     # Regen retranslates through ILMU: provide a successful zh translation.
-    mock_llm.ainvoke.return_value = _llm_json({"name": "吉他", "description": "二手吉他"})
+    mock_llm.ainvoke.return_value = _llm_translation("吉他", "二手吉他")
     mock_send.reset_mock()
 
     await _post(
@@ -1742,7 +1783,7 @@ async def test_translation_recovery_button_triggers_regen(
     state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
     state["draft"]["ms"]["untranslated"] = True
     cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
-    mock_llm.ainvoke.return_value = _llm_json({"name": "Gitar", "description": "d"})
+    mock_llm.ainvoke.return_value = _llm_translation("Gitar", "d")
     mock_send.reset_mock()
 
     await _post(
@@ -2425,3 +2466,68 @@ async def test_seller_question_llm_failure_falls_back_to_menu(
 
     await _text(client, 1, 7101, "hello?")
     assert "couldn't answer" in _texts(mock_send)
+
+
+# ---------------------------------------------------------------------------
+# Translation: quotes in the output, and Regenerate edits in place
+# ---------------------------------------------------------------------------
+
+
+async def test_translation_survives_straight_quotes_in_the_text(mock_llm):
+    """Live failure: 印有"Hello Kitty"字样 ended a JSON string early, so every
+    Chinese translation fell back to English."""
+    from domains.webhooks import telegram_listing
+
+    mock_llm.ainvoke.return_value = _llm_translation("吉他", '背面印有"Hello Kitty"字样。\n• 吉他包')
+
+    out = await telegram_listing._translate_one("Simplified Chinese", {"name": "Guitar", "description": "d"})
+
+    assert out == {"name": "吉他", "description": '背面印有"Hello Kitty"字样。\n• 吉他包'}
+
+
+async def test_regen_edits_the_draft_messages_instead_of_sending_new_ones(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from domains.webhooks import telegram_client, telegram_listing
+
+    edit = AsyncMock()
+    send = AsyncMock()
+    monkeypatch.setattr(telegram_client, "edit_message_text", edit)
+    monkeypatch.setattr(telegram_listing, "_send", send)
+    state = {
+        "draft": {
+            "en": {"name": "Guitar", "description": "d", "price_display": "100"},
+            "zh": {"name": "吉他", "description": "二手"},
+            "ms": {"name": "Gitar", "description": "terpakai"},
+            "condition": "Good",
+        },
+        "draft_msgs": {"review": 10, "en": 11, "zh": 12, "ms": 13},
+        "revision": 2,
+    }
+
+    await telegram_listing._refresh_translations(42, state)
+
+    edited = [c.args[1] for c in edit.await_args_list]
+    assert edited == [12, 13, 10]
+    send.assert_not_awaited()
+
+
+async def test_regen_falls_back_to_sending_when_message_ids_are_unknown(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from domains.webhooks import telegram_listing
+
+    send = AsyncMock()
+    monkeypatch.setattr(telegram_listing, "_send", send)
+    state = {
+        "draft": {
+            "en": {"name": "Guitar", "description": "d", "price_display": "100"},
+            "zh": {"name": "吉他", "description": "二手"},
+            "ms": {"name": "Gitar", "description": "terpakai"},
+        },
+        "revision": 1,
+    }
+
+    await telegram_listing._refresh_translations(42, state)
+
+    assert send.await_count == 3

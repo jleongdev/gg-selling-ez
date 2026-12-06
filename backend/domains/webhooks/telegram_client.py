@@ -27,11 +27,15 @@ async def send_message(
     chat_id: int,
     text: str,
     reply_markup: dict | None = None,
+    parse_mode: str | None = None,
 ) -> dict:
-    """Send a text message. Optionally attach inline keyboard markup."""
+    """Send a text message. Optionally attach inline keyboard markup, and
+    `parse_mode="HTML"` for links."""
     if not TELEGRAM_BOT_TOKEN:
         raise TelegramClientError("TELEGRAM_BOT_TOKEN is not set")
     payload: dict = {"chat_id": chat_id, "text": text}
+    if parse_mode:
+        payload["parse_mode"] = parse_mode
     if reply_markup is not None:
         payload["reply_markup"] = reply_markup
     async with httpx2.AsyncClient(timeout=_TIMEOUT) as client:
@@ -41,6 +45,27 @@ async def send_message(
         logger.error("Telegram sendMessage failed: %s", body.get("description"))
         raise TelegramClientError(body.get("description", "sendMessage failed"))
     return body.get("result", {})
+
+
+async def edit_message_text(
+    chat_id: int,
+    message_id: int,
+    text: str,
+    reply_markup: dict | None = None,
+) -> None:
+    """Replace the text of a message the bot sent. "message is not modified"
+    (same text) counts as success."""
+    if not TELEGRAM_BOT_TOKEN:
+        raise TelegramClientError("TELEGRAM_BOT_TOKEN is not set")
+    payload: dict = {"chat_id": chat_id, "message_id": message_id, "text": text}
+    if reply_markup is not None:
+        payload["reply_markup"] = reply_markup
+    async with httpx2.AsyncClient(timeout=_TIMEOUT) as client:
+        res = await client.post(f"{_API_BASE}/bot{TELEGRAM_BOT_TOKEN}/editMessageText", json=payload)
+    body = res.json() if res.content else {}
+    if not body.get("ok") and "not modified" not in (body.get("description") or ""):
+        logger.error("Telegram editMessageText failed: %s", body.get("description"))
+        raise TelegramClientError(body.get("description", "editMessageText failed"))
 
 
 async def get_file_download_path(file_id: str) -> str:

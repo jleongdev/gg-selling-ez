@@ -54,8 +54,15 @@ def _menu_markup(item_count: int) -> dict:
     return _keyboard(rows)
 
 
-async def _send(chat_id: int, text: str, markup: dict | None = None) -> None:
-    await send_message(chat_id, text, reply_markup=markup)
+async def _send(chat_id: int, text: str, markup: dict | None = None, parse_mode: str | None = None) -> int | None:
+    """Send a message; returns its message_id when Telegram gives one."""
+    result = await (
+        send_message(chat_id, text, reply_markup=markup, parse_mode=parse_mode)
+        if parse_mode
+        else send_message(chat_id, text, reply_markup=markup)
+    )
+    message_id = result.get("message_id") if isinstance(result, dict) else None
+    return message_id if isinstance(message_id, int) else None
 
 
 def _onboarding_complete(seller: dict | None) -> bool:
