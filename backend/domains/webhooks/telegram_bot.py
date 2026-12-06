@@ -51,6 +51,7 @@ def _menu_markup(item_count: int) -> dict:
         rows.append([("Check Status", "menu:status")])
         rows.append([("Edit Listing", "menu:edit")])
         rows.append([("Delete Listing", "menu:delete")])
+        rows.append([("Mark as Shipped", "menu:ship")])
     return _keyboard(rows)
 
 
@@ -326,6 +327,9 @@ async def process_update(update: dict) -> None:
                 "mgmt_edit_confirm",
                 "mgmt_delete_pick",
                 "mgmt_delete_confirm",
+                "mgmt_ship_pick",
+                "mgmt_ship_details",
+                "mgmt_ship_confirm",
             ):
                 from domains.webhooks.telegram_listing import handle_callback
 
@@ -334,6 +338,9 @@ async def process_update(update: dict) -> None:
                 "menu:status",
                 "menu:edit",
                 "menu:delete",
+                "menu:ship",
+                "mgmt:confirm_ship",
+                "mgmt:back_to_menu",
                 "mgmt:confirm_edit",
                 "mgmt:confirm_delete",
                 "mgmt:cancel",

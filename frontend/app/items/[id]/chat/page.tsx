@@ -88,6 +88,7 @@ export default function ChatPage({
   // The buyer of a sold item keeps the chat: the agent still needs their
   // delivery confirmation after payment. Everyone else sees it closed.
   const [purchased, setPurchased] = useState(false);
+  const [orderStatus, setOrderStatus] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -148,7 +149,10 @@ export default function ChatPage({
     let cancelled = false;
     getMyOrders(userId)
       .then(({ orders }) => {
-        if (!cancelled) setPurchased(orders.some((order) => order.item_id === itemUuid));
+        if (cancelled) return;
+        const mine = orders.find((order) => order.item_id === itemUuid);
+        setPurchased(Boolean(mine));
+        setOrderStatus(mine?.status ?? null);
       })
       .catch(() => undefined);
     return () => {
@@ -596,7 +600,11 @@ export default function ChatPage({
         <div className="flex flex-wrap items-center justify-between gap-3 border border-coffee bg-sand px-4 py-3">
           <p className="text-sm font-semibold text-ink">
             {purchased
-              ? "You bought this item. Reply here to confirm your delivery details."
+              ? orderStatus === "shipped" || orderStatus === "delivered"
+                ? "Your order has shipped. Ask here if you have any questions."
+                : orderStatus === "confirmed"
+                  ? "Your order is confirmed. The seller is preparing it for shipping."
+                  : "You bought this item. Reply here to confirm your delivery details."
               : sold
                 ? "This item is sold — negotiation is closed."
                 : `Agreed price: ${formatMYR(currentPrice)}`}

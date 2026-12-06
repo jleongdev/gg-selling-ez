@@ -114,6 +114,20 @@ class BillingService:
         res = client.table("orders").update(update_data).eq("id", order_id).eq("buyer_id", user_id).execute()
         return bool(res.data)
 
+    @staticmethod
+    def list_orders_for_items(item_ids: list[str], supabase_client: Any = None) -> list[dict]:
+        """Orders for a seller's items (SPEC-086), newest first."""
+        from domains.billing.shipments import list_orders_for_items
+
+        return list_orders_for_items(item_ids, supabase_client=supabase_client)
+
+    @staticmethod
+    def record_shipment(order_id: str, allowed_item_ids: list[str], courier: str, tracking_number: str) -> dict:
+        """Mark an order shipped and email + chat the buyer the tracking link (SPEC-086)."""
+        from domains.billing.shipments import record_shipment
+
+        return record_shipment(order_id, allowed_item_ids, courier, tracking_number)
+
     # --- aggregates (admin dashboard) --------------------------------------
 
     @staticmethod

@@ -1368,6 +1368,9 @@ async def handle_management_callback(chat_id: int, telegram_id: int, state: dict
         await _send(chat_id, "That listing could not be deleted (not found among your listings).")
         await _mgmt_back_to_menu(chat_id, telegram_id)
         return True
+    if data == "mgmt:confirm_ship":
+        await _mgmt_confirm_ship(chat_id, telegram_id, state)
+        return True
     if data == "mgmt:back_to_menu":
         await _mgmt_back_to_menu(chat_id, telegram_id)
         return True
@@ -1378,9 +1381,170 @@ async def handle_management_callback(chat_id: int, telegram_id: int, state: dict
     return False
 
 
+# ---------------------------------------------------------------------------
+# SPEC-086: Mark as Shipped — the seller sends the courier and tracking number;
+# billing records them and emails + chats the buyer the tracking link.
+# ---------------------------------------------------------------------------
+
+_SHIP_PROMPT = (
+    "Send the courier and tracking number in one message, for example:\nJ&T 630123456789\nPos Laju ER123456789MY"
+)
+
+
+def _parse_shipment(text: str) -> tuple[str, str] | None:
+    """('J&T Express', '630123456789') from 'J&T 630123456789'.
+
+    The tracking number is the last word with a digit in it (at least 6
+    characters); everything before it is the courier.
+    """
+    words = (text or "").replace(",", " ").replace(":", " ").split()
+    for index in range(len(words) - 1, -1, -1):
+        token = words[index].strip(".#")
+        if len(token) >= 6 and any(ch.isdigit() for ch in token) and token.isalnum():
+            filler = {"tracking", "track", "no", "no.", "number", "num", "courier", "via", "with", "is", "by"}
+            rest = [w for w in words[:index] + words[index + 1 :] if w.lower() not in filler]
+            courier = " ".join(rest).strip(" -")
+            if courier:
+                from domains.catalog import normalise_courier
+
+                return normalise_courier(courier) or courier, token.upper()
+            return None
+    return None
+
+
+def _ship_line(index: int, order: dict) -> str:
+    status = "shipped — send again to change tracking" if order.get("status") == "shipped" else "ready to ship"
+    amount = order.get("amount")
+    price = f" — {_fmt_money(amount)}" if amount is not None else ""
+    return f"{index}. {order.get('item_name') or 'Item'}{price} ({status})"
+
+
+async def handle_menu_ship(chat_id: int, telegram_id: int, state: dict) -> None:
+    from domains.billing import BillingService
+
+    _, catalog_service = _services()
+    items = catalog_service.list_items_by_seller(telegram_id) or []
+    orders = BillingService.list_orders_for_items([it["id"] for it in items])
+    ready = [o for o in orders if o.get("status") in ("confirmed", "shipped")]
+    waiting = sum(1 for o in orders if o.get("status") == "pending_info")
+    if not ready:
+        note = (
+            f" {waiting} paid order(s) are waiting for the buyer's delivery details. "
+            "I'll send you the address here when they confirm."
+            if waiting
+            else ""
+        )
+        await _send(chat_id, f"No orders are ready to ship yet.{note}", _back_keyboard())
+        return
+    lines = "\n".join(_ship_line(i, o) for i, o in enumerate(ready, 1))
+    state["step"] = "mgmt_ship_pick"
+    state["mgmt_items"] = [{"id": o["id"], "name": o.get("item_name") or "Item"} for o in ready]
+    await set_state(chat_id, state)
+    await _send(chat_id, f"Which order did you ship?\n\n{lines}\n\nReply with a number.")
+
+
+def _back_keyboard() -> dict:
+    return {"inline_keyboard": [[{"text": "Back to Main Menu", "callback_data": "mgmt:back_to_menu"}]]}
+
+
+async def _mgmt_ship_text_turn(chat_id: int, telegram_id: int, state: dict, text: str) -> None:
+    from domains.billing import BillingService
+
+    step = state.get("step")
+    if step == "mgmt_ship_pick":
+        picked = await _mgmt_pick_item(state, state.get("mgmt_items", []), text)
+        if not picked:
+            await _send(chat_id, "Please reply with a number from the list.")
+            return
+        _, catalog_service = _services()
+        items = catalog_service.list_items_by_seller(telegram_id) or []
+        order = next(
+            (o for o in BillingService.list_orders_for_items([it["id"] for it in items]) if o["id"] == picked["id"]),
+            None,
+        )
+        if not order:
+            await _send(chat_id, "That order could not be found among your sales.", _back_keyboard())
+            return
+        state["mgmt_item_id"] = order["id"]  # the order id
+        state["mgmt_item_name"] = order.get("item_name") or "Item"
+        state["step"] = "mgmt_ship_details"
+        await set_state(chat_id, state)
+        address = "\n".join(
+            f"{label}: {order.get(key)}"
+            for label, key in (("Name", "recipient_name"), ("Phone", "phone"), ("Address", "address"))
+            if order.get(key)
+        )
+        await _send(chat_id, f"Ship {state['mgmt_item_name']} to:\n{address}\n\n{_SHIP_PROMPT}")
+        return
+    if step == "mgmt_ship_details":
+        parsed = _parse_shipment(text)
+        if not parsed:
+            await _send(chat_id, f"I couldn't read that. {_SHIP_PROMPT}")
+            return
+        courier, tracking = parsed
+        state["mgmt_field"], state["mgmt_value"] = courier, tracking
+        state["step"] = "mgmt_ship_confirm"
+        await set_state(chat_id, state)
+        await _send(
+            chat_id,
+            f"Mark {state.get('mgmt_item_name')} as shipped?\nCourier: {courier}\nTracking: {tracking}\n\n"
+            "The buyer gets an email and a chat message with the tracking link.",
+            {
+                "inline_keyboard": [
+                    [
+                        {"text": "Mark as Shipped", "callback_data": "mgmt:confirm_ship"},
+                        {"text": "Cancel", "callback_data": "mgmt:cancel"},
+                    ]
+                ]
+            },
+        )
+        return
+    await _send(chat_id, "Please tap Mark as Shipped or Cancel below.")
+
+
+async def _mgmt_confirm_ship(chat_id: int, telegram_id: int, state: dict) -> None:
+    from domains.billing import BillingService
+
+    order_id, courier, tracking = state.get("mgmt_item_id"), state.get("mgmt_field"), state.get("mgmt_value")
+    _, catalog_service = _services()
+    item_ids = [it["id"] for it in (catalog_service.list_items_by_seller(telegram_id) or [])]
+    result = (
+        BillingService.record_shipment(order_id, item_ids, courier, tracking)
+        if order_id and courier and tracking
+        else {"ok": False, "error": "missing"}
+    )
+    if not result.get("ok"):
+        reason = {
+            "not_ready": "That order is still waiting for the buyer's delivery details.",
+            "missing": "The courier or tracking number is missing.",
+        }.get(result.get("error"), "That order could not be found among your sales.")
+        await _send(chat_id, reason, _back_keyboard())
+        return
+    if result.get("repeat"):
+        await _send(chat_id, "That tracking number is already recorded. The buyer has it.", _back_keyboard())
+        return
+    told = [label for label, key in (("an email", "email"), ("a chat message", "chat")) if result.get(key)]
+    sent = (
+        f"The buyer got {' and '.join(told)} with the tracking link."
+        if told
+        else ("The tracking is saved, but I could not reach the buyer. They can still see it in their orders.")
+    )
+    url = (result.get("order") or {}).get("tracking_url")
+    await _send(
+        chat_id,
+        f"Marked {state.get('mgmt_item_name')} as shipped ({courier} {tracking}). {sent}" + (f"\n{url}" if url else ""),
+        _back_keyboard(),
+    )
+    state.update({"step": "menu", "mgmt_item_id": None, "mgmt_field": None, "mgmt_value": None})
+    await set_state(chat_id, state)
+
+
 async def handle_management_text(chat_id: int, telegram_id: int, state: dict, text: str) -> None:
     """Text turns inside the management flows (item/field/value picking)."""
     step = state.get("step", "")
+    if step.startswith("mgmt_ship"):
+        await _mgmt_ship_text_turn(chat_id, telegram_id, state, text)
+        return
     if step.startswith("mgmt_edit"):
         await _mgmt_edit_text_turn(chat_id, telegram_id, state, text)
         return
@@ -1465,6 +1629,9 @@ async def handle_callback(chat_id: int, telegram_id: int, state: dict, data: str
         return True
     if data == "menu:delete":
         await handle_menu_delete(chat_id, telegram_id, state)
+        return True
+    if data == "menu:ship":
+        await handle_menu_ship(chat_id, telegram_id, state)
         return True
     if data == "menu:create":
         state = {"step": "photos", "telegram_id": telegram_id, "photos": [], "captions": []}
