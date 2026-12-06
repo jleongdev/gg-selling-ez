@@ -175,6 +175,11 @@ _DEV_ORIGINS = [
     "http://127.0.0.1:3001",
     "http://127.0.0.1:8000",
 ]
+# `mise run dev` can move the frontend off :3000 when the port is busy
+# (scripts/dev_ports.py) and passes the new FRONTEND_URL, so trust it in dev.
+for _local in (os.environ.get("FRONTEND_URL"), os.environ.get("ADMIN_URL")):
+    if _local and _local.startswith("http://") and _local.rstrip("/") not in _DEV_ORIGINS:
+        _DEV_ORIGINS.append(_local.rstrip("/"))
 
 _ORIGIN_REGEX = r"^https://[a-zA-Z0-9-]+\.vercel\.app$"
 

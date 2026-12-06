@@ -67,3 +67,6 @@ dump.rdb
 .infisical/
 
 .agent/
+
+# ===== Local dev ports (scripts/dev_ports.py) =====
+.dev-ports.json

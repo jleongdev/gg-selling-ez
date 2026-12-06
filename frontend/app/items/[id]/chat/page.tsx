@@ -14,6 +14,7 @@ import {
   User,
 } from "lucide-react";
 import { MessageContent } from "@/components/chat/message-content";
+import { useBuyNow } from "@/hooks/use-buy-now";
 import { useItem } from "@/hooks/use-item";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -21,7 +22,6 @@ import {
   getChatSettings,
   markRead,
   sendTyping,
-  startCheckout,
   type ChatMessage,
 } from "@/lib/chat";
 import { streamChat } from "@/lib/chat-stream";
@@ -83,10 +83,10 @@ export default function ChatPage({
   const [cooldown, setCooldown] = useState(0);
   const [discountedPrice, setDiscountedPrice] = useState<number | null>(null);
   const [aiEnabled, setAiEnabled] = useState(true);
-  const [checkoutPending, setCheckoutPending] = useState(false);
   const [sellerTyping, setSellerTyping] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const streamAbort = useRef<AbortController | null>(null);
   const historyLoaded = useRef(false);
   const renderedContents = useRef<Set<string>>(new Set());
@@ -100,6 +100,7 @@ export default function ChatPage({
 
   const userId = user?.id ?? null;
   const itemUuid = item?.item_id ?? item?.id ?? itemId;
+  const { buyNow, pending: checkoutPending, error: checkoutError } = useBuyNow(itemUuid);
 
   const remember = useCallback((content: string) => {
     if (content) renderedContents.current.add(content);
@@ -220,6 +221,14 @@ export default function ChatPage({
     if (node) node.scrollTop = node.scrollHeight;
   }, [messages, statusLabel, sellerTyping]);
 
+  // --- Restore focus after a send ----------------------------------------
+  // The input is disabled while sending, which drops focus.
+  const wasSending = useRef(false);
+  useEffect(() => {
+    if (wasSending.current && !sending) inputRef.current?.focus();
+    wasSending.current = sending;
+  }, [sending]);
+
   // --- Abort in-flight stream on unmount ----------------------------------
   useEffect(() => {
     return () => {
@@ -269,6 +278,7 @@ export default function ChatPage({
           onTextDelta: (delta) => {
             collected += delta;
             streamingReplyText.current = collected;
+            if (delta.trim()) setStatusLabel("");
             setMessages((current) =>
               current.map((message) =>
                 message.id === assistantId
@@ -333,27 +343,6 @@ export default function ChatPage({
       setErrorText("Could not load older messages.");
     } finally {
       setLoadingOlder(false);
-    }
-  }
-
-  async function onCheckout() {
-    if (checkoutPending) return;
-    setCheckoutPending(true);
-    setErrorText("");
-    try {
-      const { checkout_url } = await startCheckout(itemUuid);
-      window.location.href = checkout_url;
-    } catch (caught) {
-      if (caught instanceof ApiError) {
-        setErrorText(
-          caught.status === 409
-            ? "This item is no longer available."
-            : caught.message,
-        );
-      } else {
-        setErrorText("Could not start checkout. Please try again.");
-      }
-      setCheckoutPending(false);
     }
   }
 
@@ -423,6 +412,10 @@ export default function ChatPage({
   const sold = isSold(item);
   const currentPrice = discountedPrice ?? effectivePrice(item);
   const canSend = !sending && cooldown === 0 && draft.trim().length > 0;
+  // Show the "thinking" bubble until reply text arrives, or while a tool runs.
+  const lastMessage = messages[messages.length - 1];
+  const replyStreaming = sending && lastMessage?.role === "assistant" && !!lastMessage.content;
+  const showThinking = sending && (!replyStreaming || !!statusLabel);
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4">
@@ -442,7 +435,7 @@ export default function ChatPage({
         )}
       </div>
 
-      <div className="flex items-center gap-3 border border-tan bg-sand p-3">
+      <div className="flex flex-wrap items-center gap-3 border border-tan bg-sand p-3">
         <div className="h-16 w-16 shrink-0 overflow-hidden border border-tan bg-cream">
           {cover ? (
             <img src={cover} alt="" className="h-full w-full object-cover" />
@@ -452,18 +445,33 @@ export default function ChatPage({
             </div>
           )}
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-40">
           <h1 className="truncate text-lg font-bold text-ink">{localized.name}</h1>
           <p className="text-sm text-coffee">
             Listed {formatMYR(item.price)} · negotiating with the AI seller
           </p>
         </div>
-        <div className="text-right">
-          <div className="flex items-center justify-end gap-1 text-xs font-semibold uppercase tracking-wide text-coffee">
+        <div className="flex w-full items-center justify-between gap-3 sm:block sm:w-auto sm:text-right">
+          <div className="hidden items-center gap-1 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-coffee sm:flex sm:justify-end">
             <Tag size={13} aria-hidden="true" />
             Current price
           </div>
           <div className="text-lg font-bold text-ink">{formatMYR(currentPrice)}</div>
+          {!sold && (
+            <button
+              type="button"
+              onClick={buyNow}
+              disabled={checkoutPending}
+              className="btn-primary inline-flex items-center gap-1 whitespace-nowrap px-3 py-1 text-xs font-semibold sm:mt-1"
+            >
+              {checkoutPending ? (
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <CreditCard size={13} aria-hidden="true" />
+              )}
+              {checkoutPending ? "Starting…" : "Buy now"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -501,7 +509,8 @@ export default function ChatPage({
 
         <ul className="flex flex-col gap-3">
           {messages.map((message) =>
-            message.role === "system" ? (
+            // The streaming reply shows as the status bubble until text arrives.
+            message.role === "assistant" && !message.content ? null : message.role === "system" ? (
               <li
                 key={message.id}
                 className="mx-auto max-w-[90%] text-center text-xs font-semibold text-coffee"
@@ -530,12 +539,12 @@ export default function ChatPage({
                     </>
                   )}
                 </div>
-                <MessageContent content={message.content || (sending ? "…" : "")} />
+                <MessageContent content={message.content} fallbackPrice={currentPrice} />
               </li>
             ),
           )}
 
-          {sending && (
+          {showThinking && (
             <li className="chat-bubble chat-bubble--seller">
               <span className="chat-muted">
                 {statusLabel || "AI cooking..."}
@@ -551,13 +560,13 @@ export default function ChatPage({
         </ul>
       </div>
 
-      {errorText && (
+      {(errorText || checkoutError) && (
         <p
           role="alert"
           className="flex items-center gap-2 border border-bark bg-sand px-4 py-2 text-sm font-medium text-ink"
         >
           <AlertCircle size={16} aria-hidden="true" className="shrink-0" />
-          {errorText}
+          {errorText || checkoutError}
         </p>
       )}
 
@@ -571,7 +580,7 @@ export default function ChatPage({
           {!sold && (
             <button
               type="button"
-              onClick={onCheckout}
+              onClick={buyNow}
               disabled={checkoutPending}
               className="btn-primary inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold"
             >
@@ -580,7 +589,7 @@ export default function ChatPage({
               ) : (
                 <CreditCard size={15} aria-hidden="true" />
               )}
-              {checkoutPending ? "Starting…" : `Pay ${formatMYR(currentPrice)}`}
+              {checkoutPending ? "Starting…" : `Buy now · ${formatMYR(currentPrice)}`}
             </button>
           )}
         </div>
@@ -588,6 +597,7 @@ export default function ChatPage({
 
       <form onSubmit={onSend} className="flex gap-2">
         <input
+          ref={inputRef}
           className="input-base flex-1"
           value={draft}
           placeholder={

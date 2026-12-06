@@ -37,8 +37,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (lastUserId.current !== nextId) {
         lastUserId.current = nextId;
         // Item payloads carry identity-scoped fields (discounted_price), so a
-        // cached catalogue must never survive a change of identity.
-        queryClient.clear();
+        // cached catalogue must never survive a change of identity. Reset,
+        // not clear(): clear() drops queries that mounted pages still observe,
+        // which left them on "Loading…" forever when the session resolved
+        // while their first fetch was in flight. Reset refetches them.
+        void queryClient.resetQueries();
       }
     },
     [queryClient],

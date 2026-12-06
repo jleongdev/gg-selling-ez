@@ -72,3 +72,23 @@ export function startCheckout(itemId: string): Promise<{ checkout_url: string }>
     body: { item_id: itemId },
   });
 }
+
+export interface ConfirmPaymentResult {
+  status?: string;
+  message?: string;
+}
+
+// POST /payment/confirm-payment — fallback after the Stripe redirect in case
+// the webhook is late. The backend verifies the session with Stripe; the
+// query parameters are the backend contract (no credentials).
+export function confirmPayment(
+  itemId: string | null,
+  sessionId: string | null,
+): Promise<ConfirmPaymentResult> {
+  const params = new URLSearchParams();
+  if (itemId) params.set("item_id", itemId);
+  if (sessionId) params.set("session_id", sessionId);
+  return api<ConfirmPaymentResult>(`/payment/confirm-payment?${params}`, {
+    method: "POST",
+  });
+}

@@ -13,57 +13,61 @@ _.python.venv = { path = "backend/.venv", create = true }
 PYTHONUTF8 = "1"
 
 [tasks."dev:backend"]
-description = "Start FastAPI backend server with Infisical secrets"
-dir = "backend"
-run = "infisical run --env=dev --path=/Backend -- uv run uvicorn main:app --host 127.0.0.1 --port 8000 --reload --timeout-graceful-shutdown 5 || { echo 'Infisical login expired — run: infisical login'; exit 1; }"
-run_windows = '''
-powershell -NoProfile -Command "infisical run --env=dev --path=/Backend -- uv run uvicorn main:app --host 127.0.0.1 --port 8000 --reload --timeout-graceful-shutdown 5; if ($LASTEXITCODE -ne 0) { Write-Host 'Infisical login expired — run: infisical login' -ForegroundColor Yellow; exit 1 }"
-'''
+description = "Start FastAPI backend with Infisical secrets (next free port from :8000)"
+run = "python scripts/dev_ports.py run backend"
 
 [tasks."dev:frontend"]
-description = "Start frontend dev server with Infisical secrets"
+description = "Start frontend dev server with Infisical secrets (next free port from :3000)"
 dir = "frontend"
 run = '''
 if [ ! -f package.json ]; then
   echo "ℹ️  Frontend not scaffolded yet (no frontend/package.json) — skipping dev:frontend"
   exit 0
 fi
-infisical run --env=dev --path=/Frontend -- bun dev || { echo 'Infisical login expired — run: infisical login'; exit 1; }
+if [ ! -d node_modules ]; then
+  echo "📦 Installing frontend dependencies (bun install)..."
+  bun install
+fi
+exec python ../scripts/dev_ports.py run frontend
 '''
-run_windows = '''
-powershell -NoProfile -Command "if (-not (Test-Path 'package.json')) { Write-Host 'Frontend not scaffolded yet (no frontend/package.json) — skipping dev:frontend' -ForegroundColor Cyan; exit 0 }; infisical run --env=dev --path=/Frontend -- bun dev; if ($LASTEXITCODE -ne 0) { Write-Host 'Infisical login expired — run: infisical login' -ForegroundColor Yellow; exit 1 }"
-'''
+run_windows = '''powershell -NoProfile -Command "if (-not (Test-Path 'package.json')) { Write-Host 'Frontend not scaffolded yet (no frontend/package.json) - skipping dev:frontend' -ForegroundColor Cyan; exit 0 }; if (-not (Test-Path 'node_modules')) { Write-Host 'Installing frontend dependencies (bun install)...' -ForegroundColor Cyan; bun install; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; python ../scripts/dev_ports.py run frontend; exit $LASTEXITCODE"'''
 
 [tasks."dev:redis"]
-description = "Start local Redis if not running (native redis-server or Docker fallback)"
+description = "Start local Redis if not running (native redis-server or Docker fallback, port from scripts/dev_ports.py)"
 run = '''
-if command -v redis-cli >/dev/null 2>&1 && redis-cli ping >/dev/null 2>&1; then
+PORT=$(python scripts/dev_ports.py get redis)
+if command -v redis-cli >/dev/null 2>&1 && redis-cli -p "$PORT" ping >/dev/null 2>&1; then
   exit 0
 fi
 if command -v redis-server >/dev/null 2>&1; then
-  redis-server --daemonize yes
+  redis-server --port "$PORT" --daemonize yes
   exit 0
 fi
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   if [ -n "$(docker ps -q --filter name=^gg-selling-ez-redis$)" ]; then exit 0; fi
-  echo "🔴 Starting Redis in Docker (localhost:6379)"
+  echo "🔴 Starting Redis in Docker (localhost:$PORT)"
   if [ -n "$(docker ps -aq --filter name=^gg-selling-ez-redis$)" ]; then
-    exec docker start gg-selling-ez-redis
+    # Reuse the container (keeps its data) only when it still maps this port.
+    if docker port gg-selling-ez-redis 6379 2>/dev/null | grep -q ":$PORT$" && docker start gg-selling-ez-redis >/dev/null; then
+      exit 0
+    fi
+    docker rm -f gg-selling-ez-redis >/dev/null
   fi
-  exec docker run -d --name gg-selling-ez-redis --restart unless-stopped -p 6379:6379 redis:7-alpine
+  exec docker run -d --name gg-selling-ez-redis --restart unless-stopped -p "$PORT:6379" redis:7-alpine
 fi
 echo "⚠️  Redis not running and neither redis-server nor Docker is available"
 exit 1
 '''
 # Single line on purpose: this mise version rewrites newlines in run_windows
 # to '&', which is invalid inside PowerShell blocks.
-run_windows = '''powershell -NoProfile -Command "if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Write-Host 'Docker not found - install Docker Desktop (run scripts/setup.ps1) to run Redis locally.' -ForegroundColor Yellow; exit 1 }; docker info *> $null; if ($LASTEXITCODE -ne 0) { Write-Host 'Docker daemon not running - start Docker Desktop and retry.' -ForegroundColor Yellow; exit 1 }; $running = docker ps -q --filter 'name=^gg-selling-ez-redis$'; if ($running) { exit 0 }; Write-Host 'Starting Redis in Docker (localhost:6379)...' -ForegroundColor Cyan; $exists = docker ps -aq --filter 'name=^gg-selling-ez-redis$'; if ($exists) { docker start gg-selling-ez-redis | Out-Null } else { docker run -d --name gg-selling-ez-redis --restart unless-stopped -p 6379:6379 redis:7-alpine | Out-Null }"'''
+run_windows = '''powershell -NoProfile -Command "$port = python scripts/dev_ports.py get redis; if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Write-Host 'Docker not found - install Docker Desktop (run scripts/setup.ps1) to run Redis locally.' -ForegroundColor Yellow; exit 1 }; docker info *> $null; if ($LASTEXITCODE -ne 0) { Write-Host 'Docker daemon not running - start Docker Desktop and retry.' -ForegroundColor Yellow; exit 1 }; $running = docker ps -q --filter 'name=^gg-selling-ez-redis$'; if ($running) { exit 0 }; Write-Host ('Starting Redis in Docker (localhost:' + $port + ')...') -ForegroundColor Cyan; $exists = docker ps -aq --filter 'name=^gg-selling-ez-redis$'; if ($exists) { $mapped = docker port gg-selling-ez-redis 6379 2>$null; if ($mapped -match (':' + $port + '$')) { docker start gg-selling-ez-redis | Out-Null; if ($LASTEXITCODE -eq 0) { exit 0 } }; docker rm -f gg-selling-ez-redis | Out-Null }; docker run -d --name gg-selling-ez-redis --restart unless-stopped -p ($port + ':6379') redis:7-alpine | Out-Null"'''
 
-# SPEC-074: dev email goes to Mailpit over SMTP (localhost:1025) instead of the
-# real Resend API — catch-all, instant, readable at http://localhost:8025.
+# SPEC-074: dev email goes to Mailpit over SMTP (default localhost:1025) instead
+# of the real Resend API — catch-all, instant, readable at http://localhost:8025.
+# Busy ports move up (scripts/dev_ports.py); the backend gets the new SMTP_PORT.
 # Production never runs Mailpit; docker-compose.yml stays free of it.
 [tasks."dev:mailpit"]
-description = "Start Mailpit local mail sink (SMTP :1025, web UI http://localhost:8025)"
+description = "Start Mailpit local mail sink (SMTP :1025, web UI :8025, or the next free ports)"
 run = '''
 if ! command -v docker >/dev/null 2>&1; then
   echo "⚠️  Docker not found — skipping Mailpit. Alternative: brew install mailpit && mailpit"
@@ -76,23 +80,64 @@ fi
 # NB: avoid docker's `--format` Go templates here — mise treats braces in task
 # scripts as its own template syntax, so container checks use filters instead.
 if [ -n "$(docker ps -q --filter name=^gg-selling-ez-mailpit$)" ]; then exit 0; fi
-echo "📮 Mailpit up: SMTP localhost:1025 · web UI http://localhost:8025"
-if [ -n "$(docker ps -aq --filter name=^gg-selling-ez-mailpit$)" ]; then
-  exec docker start gg-selling-ez-mailpit
-fi
-exec docker run -d --name gg-selling-ez-mailpit --restart unless-stopped -p 1025:1025 -p 8025:8025 axllent/mailpit:latest
+SMTP=$(python scripts/dev_ports.py get smtp)
+UI=$(python scripts/dev_ports.py get mailpit_ui)
+echo "📮 Mailpit up: SMTP localhost:$SMTP · web UI http://localhost:$UI"
+# Mailpit keeps no state worth saving: recreate it so the ports always match.
+docker rm -f gg-selling-ez-mailpit >/dev/null 2>&1 || true
+exec docker run -d --name gg-selling-ez-mailpit --restart unless-stopped -p "$SMTP:1025" -p "$UI:8025" axllent/mailpit:latest
 '''
 # Single line on purpose: this mise version rewrites newlines in run_windows
 # to '&', which is invalid inside PowerShell blocks.
-run_windows = '''powershell -NoProfile -Command "if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Write-Host 'Docker not found - skipping Mailpit.' -ForegroundColor Yellow; exit 0 }; docker info *> $null; if ($LASTEXITCODE -ne 0) { Write-Host 'Docker daemon not running - skipping Mailpit (SMTP sends will fail until Docker Desktop starts).' -ForegroundColor Yellow; exit 0 }; $running = docker ps -q --filter 'name=^gg-selling-ez-mailpit$'; if ($running) { exit 0 }; Write-Host 'Mailpit up: SMTP localhost:1025 | web UI http://localhost:8025' -ForegroundColor Cyan; $exists = docker ps -aq --filter 'name=^gg-selling-ez-mailpit$'; if ($exists) { docker start gg-selling-ez-mailpit | Out-Null } else { docker run -d --name gg-selling-ez-mailpit --restart unless-stopped -p 1025:1025 -p 8025:8025 axllent/mailpit:latest | Out-Null }"'''
+run_windows = '''powershell -NoProfile -Command "if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Write-Host 'Docker not found - skipping Mailpit.' -ForegroundColor Yellow; exit 0 }; docker info *> $null; if ($LASTEXITCODE -ne 0) { Write-Host 'Docker daemon not running - skipping Mailpit (SMTP sends will fail until Docker Desktop starts).' -ForegroundColor Yellow; exit 0 }; $running = docker ps -q --filter 'name=^gg-selling-ez-mailpit$'; if ($running) { exit 0 }; $smtp = python scripts/dev_ports.py get smtp; $ui = python scripts/dev_ports.py get mailpit_ui; Write-Host ('Mailpit up: SMTP localhost:' + $smtp + ' | web UI http://localhost:' + $ui) -ForegroundColor Cyan; docker rm -f gg-selling-ez-mailpit 2>$null | Out-Null; docker run -d --name gg-selling-ez-mailpit --restart unless-stopped -p ($smtp + ':1025') -p ($ui + ':8025') axllent/mailpit:latest | Out-Null"'''
+
+# Picks a free port for every service (default first, then counting up) and
+# writes .dev-ports.json. The service tasks read it, so each one points at the
+# others' real ports even when a default port was busy.
+[tasks."dev:ports"]
+description = "Pick free local ports for the dev stack (writes .dev-ports.json)"
+run = "python scripts/dev_ports.py resolve"
 
 [tasks."dev:all"]
-description = "Run all services concurrently"
-depends = ["dev:redis", "dev:mailpit", "dev:backend", "dev:frontend"]
+description = "Run all services concurrently on free ports"
+depends = ["dev:ports"]
+run = [{ tasks = ["dev:redis", "dev:mailpit", "dev:backend", "dev:frontend"] }]
 
 [tasks."dev"]
 description = "Run complete development stack"
 run = "mise run dev:all"
+
+[tasks."dev:ports:show"]
+description = "Show the ports the current dev stack uses"
+run = "python scripts/dev_ports.py show"
+
+[tasks."stop"]
+description = "Stop the local dev servers on the ports in .dev-ports.json (default :8000 and :3000)"
+run = '''
+ports="$(python scripts/dev_ports.py get backend) $(python scripts/dev_ports.py get frontend)"
+stopped=0
+for port in $ports; do
+  pids=$(lsof -tiTCP:$port -sTCP:LISTEN 2>/dev/null || true)
+  if [ -n "$pids" ]; then
+    echo "🛑 Stopping processes on port $port (PIDs: $pids)"
+    kill $pids 2>/dev/null || true
+    stopped=1
+  fi
+done
+if [ "$stopped" -eq 1 ]; then
+  sleep 1
+  for port in $ports; do
+    pids=$(lsof -tiTCP:$port -sTCP:LISTEN 2>/dev/null || true)
+    if [ -n "$pids" ]; then
+      kill -9 $pids 2>/dev/null || true
+    fi
+  done
+  echo "✓ Local dev servers stopped"
+else
+  echo "ℹ️  No dev servers listening on ports $ports"
+fi
+'''
+run_windows = '''powershell -NoProfile -Command "$stopped = $false; $ports = @((python scripts/dev_ports.py get backend), (python scripts/dev_ports.py get frontend)); foreach ($port in $ports) { $conns = Get-NetTCPConnection -LocalPort ([int]$port) -State Listen -ErrorAction SilentlyContinue; if ($conns) { $pids = $conns | Select-Object -ExpandProperty OwningProcess -Unique; Write-Host \"Stopping processes on port $port (PIDs: $($pids -join ', '))\" -ForegroundColor Yellow; $pids | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }; $stopped = $true } }; if ($stopped) { Write-Host 'Local dev servers stopped' -ForegroundColor Green } else { Write-Host ('No dev servers listening on ports ' + ($ports -join ', ')) -ForegroundColor Cyan }"'''
 
 [tasks."test:backend"]
 description = "Run backend pytest suite"
@@ -140,14 +185,14 @@ description = "Run all security audits (backend and frontend)"
 depends = ["audit:backend", "audit:frontend"]
 
 [tasks."build:frontend"]
-description = "Generate static SPA using Infisical dev secrets"
+description = "Build Next.js frontend using Infisical dev secrets"
 dir = "frontend"
-run = "infisical run --env=dev --path=/Frontend -- bun run generate || { echo 'Infisical login expired — run: infisical login'; exit 1; }"
+run = "exec infisical run --env=dev --path=/Frontend -- bun run build"
 
 [tasks."build:frontend:prod"]
-description = "Generate static SPA using Infisical prod secrets"
+description = "Build Next.js frontend using Infisical prod secrets"
 dir = "frontend"
-run = "infisical run --env=prod --path=/Frontend -- bun run generate || { echo 'Infisical login expired — run: infisical login'; exit 1; }"
+run = "exec infisical run --env=prod --path=/Frontend -- bun run build"
 
 [tasks."db:migrate:staging"]
 description = "Apply Supabase migrations to staging database"

@@ -34,6 +34,11 @@ mise run dev
 | Backend API and Swagger UI | `http://localhost:8000/docs` |
 | Local Email Sink (Mailpit) | `http://localhost:8025` |
 
+These are the default ports. When a port is busy, `mise run dev` uses the next free port.
+The services still connect to each other on the new ports.
+- Run `mise run dev:ports:show` to see the ports in use.
+- Run `mise run stop` to stop the backend and frontend on those ports.
+
 ---
 
 ## Team PRDs (Code Freeze: Dec 4)
