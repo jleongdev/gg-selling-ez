@@ -20,6 +20,7 @@ import { useAuth } from "@/lib/auth-context";
 import {
   getChatHistory,
   getChatSettings,
+  getMyOrders,
   markRead,
   sendTyping,
   type ChatMessage,
@@ -84,6 +85,9 @@ export default function ChatPage({
   const [discountedPrice, setDiscountedPrice] = useState<number | null>(null);
   const [aiEnabled, setAiEnabled] = useState(true);
   const [sellerTyping, setSellerTyping] = useState(false);
+  // The buyer of a sold item keeps the chat: the agent still needs their
+  // delivery confirmation after payment. Everyone else sees it closed.
+  const [purchased, setPurchased] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -136,6 +140,21 @@ export default function ChatPage({
       cancelled = true;
     };
   }, [userId, item, remember]);
+
+  // --- Did this buyer purchase the item? -----------------------------------
+  const itemSold = item ? isSold(item) : false;
+  useEffect(() => {
+    if (!userId || !itemSold) return;
+    let cancelled = false;
+    getMyOrders(userId)
+      .then(({ orders }) => {
+        if (!cancelled) setPurchased(orders.some((order) => order.item_id === itemUuid));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, itemSold, itemUuid]);
 
   // --- Live notifications (new messages, typing) ---------------------------
   useEffect(() => {
@@ -410,6 +429,9 @@ export default function ChatPage({
   const localized = localizedItem(item, "en");
   const [cover] = parseImages(item);
   const sold = isSold(item);
+  // Sold to someone else: negotiation is closed. Sold to this buyer: the chat
+  // stays open for delivery details and order questions.
+  const closed = sold && !purchased;
   const currentPrice = discountedPrice ?? effectivePrice(item);
   const canSend = !sending && cooldown === 0 && draft.trim().length > 0;
   // Show the "thinking" bubble until reply text arrives, or while a tool runs.
@@ -573,9 +595,11 @@ export default function ChatPage({
       {(discountedPrice !== null || sold) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border border-coffee bg-sand px-4 py-3">
           <p className="text-sm font-semibold text-ink">
-            {sold
-              ? "This item is sold — negotiation is closed."
-              : `Agreed price: ${formatMYR(currentPrice)}`}
+            {purchased
+              ? "You bought this item. Reply here to confirm your delivery details."
+              : sold
+                ? "This item is sold — negotiation is closed."
+                : `Agreed price: ${formatMYR(currentPrice)}`}
           </p>
           {!sold && (
             <button
@@ -601,19 +625,21 @@ export default function ChatPage({
           className="input-base flex-1"
           value={draft}
           placeholder={
-            sold
+            closed
               ? "This item is sold"
+              : purchased
+                ? "Reply to the sales agent"
               : cooldown > 0
                 ? `Wait ${cooldown}s before the next message`
                 : "Send a message or an offer, e.g. 40"
           }
           onChange={(event) => onDraftChange(event.target.value)}
-          disabled={sending || sold || cooldown > 0}
+          disabled={sending || closed || cooldown > 0}
         />
         <button
           type="submit"
           className="btn-primary inline-flex items-center gap-2 px-5 py-2 font-semibold"
-          disabled={!canSend || sold}
+          disabled={!canSend || closed}
         >
           {sending ? (
             <Loader2 size={16} className="animate-spin" aria-hidden="true" />

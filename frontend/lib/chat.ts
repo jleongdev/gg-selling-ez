@@ -92,3 +92,14 @@ export function confirmPayment(
     method: "POST",
   });
 }
+
+export interface BuyerOrder {
+  id: string;
+  item_id: string;
+  status: string;
+}
+
+// GET /payment/orders/user/{user_id} — the caller's own orders.
+export function getMyOrders(userId: string): Promise<{ orders: BuyerOrder[] }> {
+  return api<{ orders: BuyerOrder[] }>(`/payment/orders/user/${encodeURIComponent(userId)}`);
+}
