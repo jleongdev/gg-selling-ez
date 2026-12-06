@@ -4,7 +4,7 @@ export default function LandingPage() {
     <div className="flex flex-col items-center gap-10 py-20 text-center">
       <div>
         <h1 className="text-4xl font-bold text-ink sm:text-5xl">
-          gg-selling-ez
+          gg-selling-ezzzzzzzzzzzzzz
         </h1>
         <p className="mx-auto mt-4 max-w-xl text-lg text-coffee">
           Browse second-hand items, haggle with an AI seller, and pay securely
