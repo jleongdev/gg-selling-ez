@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogIn, LogOut, ShoppingBag, Store, UserPlus } from "lucide-react";
+import { LogIn, LogOut, Store, UserPlus } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 
 export function SiteHeader() {
@@ -20,10 +20,17 @@ export function SiteHeader() {
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
         <Link
           href="/"
-          className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2 py-1 text-xl font-bold text-ink transition-colors hover:bg-tan"
+          aria-label="gg-selling-ez home"
+          className="inline-flex shrink-0 items-center rounded-md px-2 py-1 transition-colors hover:bg-tan"
         >
-          <ShoppingBag size={20} aria-hidden="true" />
-          gg-selling-ez
+          <Image
+            src="/gg-selling-ez.jpeg"
+            alt="gg-selling-ez"
+            width={1024}
+            height={1024}
+            priority
+            className="h-10 w-auto"
+          />
         </Link>
         <nav className="flex shrink-0 items-center gap-1 text-sm">
           <Link
