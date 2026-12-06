@@ -479,10 +479,10 @@ export default function ChatPage({
             ) : (
               <li
                 key={message.id}
-                className={`max-w-[85%] border px-3 py-2 text-sm ${
+                className={`chat-bubble ${
                   message.role === "user"
-                    ? "ml-auto border-coffee bg-coffee text-cream"
-                    : "border-tan bg-sand text-ink"
+                    ? "chat-bubble--buyer"
+                    : "chat-bubble--seller"
                 }`}
               >
                 <div className="mb-1 text-xs font-semibold uppercase tracking-wide opacity-80">
@@ -494,16 +494,16 @@ export default function ChatPage({
           )}
 
           {sending && (
-            <li className="max-w-[85%] border border-tan bg-sand px-3 py-2 text-sm text-ink">
-              <span className="text-coffee">
+            <li className="chat-bubble chat-bubble--seller">
+              <span className="chat-muted">
                 {statusLabel || "AI cooking..."}
               </span>
             </li>
           )}
 
           {sellerTyping && !sending && (
-            <li className="max-w-[85%] border border-tan bg-sand px-3 py-2 text-sm text-coffee">
-              Seller is typing…
+            <li className="chat-bubble chat-bubble--seller">
+              <span className="chat-muted">Seller is typing…</span>
             </li>
           )}
         </ul>
