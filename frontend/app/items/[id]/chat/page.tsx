@@ -291,7 +291,7 @@ export default function ChatPage({
           onDiscount: (price) => setDiscountedPrice(price),
           onError: (message) => setErrorText(message),
           onTurnTimeout: () =>
-            setErrorText("The AI ran out of time on that reply. Try again."),
+            setErrorText("The sales agent ran out of time on that reply. Try again."),
         },
         controller.signal,
       );
@@ -382,7 +382,7 @@ export default function ChatPage({
       <div className="mx-auto max-w-md py-12">
         <h1 className="text-2xl font-bold text-ink">Sign in to negotiate</h1>
         <p className="mt-2 text-sm text-coffee">
-          The AI seller needs to know who it is talking to. Sign in or create an
+          The sales agent needs to know who it is talking to. Sign in or create an
           account to chat about this item.
         </p>
         <div className="mt-6 flex gap-3">
@@ -448,7 +448,7 @@ export default function ChatPage({
         <div className="min-w-0 flex-1 basis-40">
           <h1 className="truncate text-lg font-bold text-ink">{localized.name}</h1>
           <p className="text-sm text-coffee">
-            Listed {formatMYR(item.price)} · negotiating with the AI seller
+            Listed {formatMYR(item.price)} · negotiating with the sales agent
           </p>
         </div>
         <div className="flex w-full items-center justify-between gap-3 sm:block sm:w-auto sm:text-right">
@@ -501,7 +501,7 @@ export default function ChatPage({
           <p className="flex items-start gap-2 border border-tan bg-sand px-4 py-3 text-sm text-ink">
             <Bot size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-coffee" />
             <span>
-              Ask the AI seller anything about this item, or send an offer. It
+              Ask the sales agent anything about this item, or send an offer. It
               replies in English, Malay or Chinese.
             </span>
           </p>
@@ -535,7 +535,7 @@ export default function ChatPage({
                   ) : (
                     <>
                       <Bot size={12} aria-hidden="true" />
-                      AI seller
+                      Sales agent
                     </>
                   )}
                 </div>
@@ -547,7 +547,7 @@ export default function ChatPage({
           {showThinking && (
             <li className="chat-bubble chat-bubble--seller">
               <span className="chat-muted">
-                {statusLabel || "AI cooking..."}
+                {statusLabel || "Sales agent is typing…"}
               </span>
             </li>
           )}

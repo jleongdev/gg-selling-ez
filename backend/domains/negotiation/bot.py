@@ -43,6 +43,7 @@ from .tools.payment import (
     cancel_payment_link,
     collect_shipping_info,
     create_checkout_link,
+    get_saved_shipping_details,
     web_search,
 )
 
@@ -153,10 +154,7 @@ async def transfer_to_human(reason: str, summary: str = "") -> str:
     except Exception as e:
         logger.warning(f"Failed to send human transfer email alert: {e}")
 
-    handoff = (
-        "I have escalated your request to the seller and our support team. "
-        "They will follow up with you shortly!"
-    )
+    handoff = "I have escalated your request to the seller and our support team. They will follow up with you shortly!"
     # Only for a meet-up: on a dispute or a plain "I want a human" the caveat is
     # noise, and noise in a tool result is the thing that makes models ignore it.
     if _is_cod_transfer(reason, summary):
@@ -176,6 +174,7 @@ customer_tools = [
     # Payment & fulfillment tools
     create_checkout_link,
     cancel_payment_link,
+    get_saved_shipping_details,
     collect_shipping_info,
     # Negotiation & guardrail tools
     evaluate_offer,
@@ -197,7 +196,7 @@ You are the Lead Negotiator and Customer Service AI for 'gg-selling-ez'.
 You have direct access to domain tools to assist buyers:
 1. `search_items` / `list_all_items` / `get_item_info`: For finding items, checking stock, and inspecting listing details.
 2. `create_checkout_link` / `cancel_payment_link`: For generating Stripe checkout links or cancelling active sessions.
-3. `collect_shipping_info`: For saving buyer delivery details (name, phone, address).
+3. `get_saved_shipping_details` / `collect_shipping_info`: For reading the delivery details the buyer saved in their profile, and saving the details for an order (name, phone, address).
 4. `check_user_orders`: To inspect past orders or check fulfillment status.
 5. `evaluate_offer`: To verify buyer price offers against minimum floor price guardrails.
 6. `assess_discount_eligibility`: To evaluate buyer reasons for custom discounts.
@@ -210,6 +209,7 @@ YOUR ROLE:
 - If the user asks about availability/items -> Use catalog search and lookup tools directly.
 - If the user asks about past orders or you need to check if they bought something -> Use `check_user_orders`.
 - If the deal is struck and price agreed upon -> Call `create_checkout_link`.
+- After purchase, call `get_saved_shipping_details` before asking for any delivery detail. If details are saved, show them and ask the buyer to confirm. When the buyer confirms ("yes", "correct", "ok"), call `collect_shipping_info` with those saved values. If the buyer gives different details, save what they gave.
 - If the user provides shipping details after purchase -> Call `collect_shipping_info`.
 - If the user asks to speak with a human, wants COD / a meet-up, or you cannot resolve an inquiry -> Call `transfer_to_human`.
 
@@ -221,6 +221,7 @@ IMPORTANT:
 - Verify you have the IDs before calling tools.
 """
 )
+
 
 def customer_prompt_for(info: ProviderInfo | None = None) -> str:
     """Return the system prompt for the cloud ILMU AI agent."""
@@ -536,6 +537,7 @@ TOOL_STATUS_TEXT = {
     "create_checkout_link": "Generating payment link...",
     "cancel_payment_link": "Cancelling your payment link...",
     "collect_shipping_info": "Saving your shipping details...",
+    "get_saved_shipping_details": "Checking your saved details...",
     "check_user_orders": "Checking your orders...",
     "evaluate_offer": "Evaluating your offer...",
     "web_search": "Searching the market...",

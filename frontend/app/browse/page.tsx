@@ -28,7 +28,7 @@ export default function CatalogPage() {
             Browse items
           </h1>
           <p className="text-sm text-coffee">
-            Second-hand listings. Chat with the AI to negotiate a price.
+            Second-hand listings. Chat with a sales agent to negotiate a price.
           </p>
         </div>
         {isFetching && !isPending && (

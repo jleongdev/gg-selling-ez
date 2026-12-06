@@ -43,11 +43,14 @@ from domains.identity.user_session import (
     clear_pkce_cookie,
     clear_recovery_flag,
     clear_session_cookies,
+    clear_signup_cookie,
     new_pkce_pair,
     open_session_for,
     read_session,
+    read_signup_cookie,
     revoke_other_sessions,
     set_pkce_cookie,
+    set_signup_cookie,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -84,8 +87,8 @@ def _safe_next(value: str | None) -> str:
 # wondering whether it worked.
 _EMAIL_LINK_LANDINGS = {
     "recovery": "/reset-password",
-    "signup": "/confirm?status=confirmed",
-    "invite": "/confirm?status=confirmed",
+    "signup": "/confirm?status=confirmed&signed_in=1",
+    "invite": "/confirm?status=confirmed&signed_in=1",
     "email_change": "/profile?status=email_updated",
 }
 
@@ -151,8 +154,33 @@ def login(payload: AuthCredentialsRequest, request: Request, response: Response)
     return {"user": _user_payload(session.user)}
 
 
+# A confirmation link opened in a browser that did not register: the address is
+# confirmed (Supabase checked the link before redirecting), but no session opens.
+_CONFIRMED_ELSEWHERE = "/confirm?status=confirmed"
+
+
+def _signup_verifier(client) -> str | None:
+    """The PKCE verifier supabase-py stored for the sign-up it just sent.
+
+    With the PKCE flow the confirmation link returns `?code=`, which is
+    redeemable only with this verifier. The client is thrown away after the
+    request, so the verifier must leave with the browser (in the sign-up cookie)
+    or the link can never sign anyone in.
+    """
+    auth = getattr(client, "auth", None)
+    storage = getattr(auth, "_storage", None)
+    key = getattr(auth, "_storage_key", None)
+    if storage is None or not isinstance(key, str):
+        return None
+    try:
+        stored = storage.get_item(f"{key}-code-verifier")
+    except Exception:  # noqa: BLE001 — a missing verifier only costs the auto sign-in
+        return None
+    return stored.partition("/")[0] if isinstance(stored, str) and stored else None
+
+
 @router.post("/register", dependencies=[Depends(verify_turnstile)])
-def register(payload: AuthCredentialsRequest, request: Request):
+def register(payload: AuthCredentialsRequest, request: Request, response: Response):
     """Create an account. Confirmation happens through the emailed link.
 
     No session is opened here even when Supabase returns one (it does when email
@@ -180,6 +208,8 @@ def register(payload: AuthCredentialsRequest, request: Request):
         logger.warning(f"Sign-up failed: {e}")
         raise HTTPException(status_code=400, detail="Could not create that account") from None
 
+    # Only this browser gets signed in by the emailed link (see set_signup_cookie).
+    set_signup_cookie(response, _signup_verifier(client), email)
     return {"confirmation_sent": True}
 
 
@@ -279,13 +309,17 @@ def callback(
         except (TypeError, ValueError):
             verifier, stored_next = None, None
 
-    def _leave(path: str, session=None, *, is_recovery: bool = False) -> RedirectResponse:
+    signup_verifier, signup_email = read_signup_cookie(request)
+
+    def _leave(path: str, session=None, *, is_recovery: bool = False, signup_done: bool = False) -> RedirectResponse:
         """One exit: 302 into the SPA, session attached if we have one, verifier
         expired either way — it is single-use by construction."""
         redirect = RedirectResponse(url=f"{FRONTEND_URL}{path}", status_code=302)
         if session is not None:
             open_session_for(redirect, session, is_recovery=is_recovery)
         clear_pkce_cookie(redirect)
+        if signup_done:
+            clear_signup_cookie(redirect)
         return redirect
 
     if error_description:
@@ -294,17 +328,32 @@ def callback(
     client = new_user_client()
     supabase_session = None
 
-    try:
-        if code:
-            if not verifier:
-                # No verifier means this code did not start here. Refusing is the
-                # whole point of PKCE.
-                raise ValueError("Missing PKCE verifier")
-            result = client.auth.exchange_code_for_session(
-                {"auth_code": code, "code_verifier": verifier, "redirect_to": _CALLBACK_URL}
-            )
+    if code:
+        # An OAuth round trip carries the nl_pkce verifier; a sign-up confirmation
+        # link opened in the registering browser carries the nl_signup one.
+        for candidate, link_type in ((verifier, None), (signup_verifier, "signup")):
+            if not candidate:
+                continue
+            try:
+                result = client.auth.exchange_code_for_session(
+                    {"auth_code": code, "code_verifier": candidate, "redirect_to": _CALLBACK_URL}
+                )
+            except Exception as e:
+                logger.info(f"Auth callback code exchange rejected: {e}")
+                continue
             supabase_session = getattr(result, "session", None)
-        elif token_hash and type:
+            if supabase_session and getattr(supabase_session, "access_token", None):
+                return _leave(_landing_for(link_type, stored_next), supabase_session, signup_done=link_type == "signup")
+
+        if not verifier and not signup_verifier:
+            # GoTrue only issues a code after it has verified the emailed link,
+            # so a code with no verifier in this browser is a sign-up confirmed
+            # from another browser. The address is confirmed; nobody signs in.
+            return _leave(_CONFIRMED_ELSEWHERE)
+        return _leave("/login?error=link_invalid", signup_done=bool(signup_verifier) and not verifier)
+
+    try:
+        if token_hash and type:
             result = client.auth.verify_otp({"token_hash": token_hash, "type": type})
             supabase_session = getattr(result, "session", None)
     except Exception as e:
@@ -313,6 +362,13 @@ def callback(
 
     if not supabase_session or not getattr(supabase_session, "access_token", None):
         return _leave("/login?error=link_invalid")
+
+    if type in ("signup", "invite"):
+        user_email = (getattr(getattr(supabase_session, "user", None), "email", "") or "").lower()
+        if not signup_email or signup_email.lower() != user_email:
+            # Confirmed, but this is not the browser that registered.
+            return _leave(_CONFIRMED_ELSEWHERE)
+        return _leave(_landing_for(type, stored_next), supabase_session, signup_done=True)
 
     return _leave(_landing_for(type, stored_next), supabase_session, is_recovery=(type == "recovery"))
 

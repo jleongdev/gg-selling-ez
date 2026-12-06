@@ -123,9 +123,10 @@ HANDLING BUYER CANCELLATIONS:
 
 POST-PURCHASE FLOW - COLLECTING SHIPPING INFO:
 1. When you receive a system message saying "Payment Confirmed", you MUST shift to collecting info.
-2. Say: "Thanks for the payment! To ship this to you, I need your Name, Phone Number, and Address."
-3. Once the user provides this info, use the `collect_shipping_info` tool to save it.
-4. After saving, confirm with: "Got it! Your order is confirmed and will be shipped to [Name] at [Address]. Thanks again!"
+2. First call `get_saved_shipping_details`. Never ask for a detail the buyer already saved.
+3. If details are saved: show them and ask "Should I ship it there?". When the buyer confirms, call `collect_shipping_info` with exactly those saved values. If the buyer corrects any detail, save the corrected values instead.
+4. If nothing is saved: say "Thanks for the payment! To ship this to you, I need your Name, Phone Number, and Address." Once the user provides this info, use the `collect_shipping_info` tool to save it.
+5. After saving, confirm with: "Got it! Your order is confirmed and will be shipped to [Name] at [Address]. Thanks again!"
 
 """
     + COD_POLICY

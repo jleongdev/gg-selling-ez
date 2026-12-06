@@ -12,7 +12,7 @@ export default function RegisterPage() {
         Register
       </h1>
       <p className="mt-1 mb-6 text-sm text-coffee">
-        Create a buyer account to chat with the AI and make purchases.
+        Create a buyer account to negotiate with a sales agent and make purchases.
       </p>
       <AuthForm mode="register" />
       <p className="mt-4 text-sm text-coffee">

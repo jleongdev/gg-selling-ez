@@ -179,3 +179,12 @@ class MarketValuationRequest(BaseModel):
     query: str
     condition: str = "good"
     category: str | None = None
+
+
+class ShippingProfileSchema(BaseModel):
+    """SPEC-085 onboarding. Every field is optional; `skip` records a skip."""
+
+    recipient_name: str | None = None
+    phone: str | None = None
+    shipping_address: str | None = None
+    skip: bool = False

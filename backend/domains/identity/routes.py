@@ -33,6 +33,7 @@ from core.schemas import (
     EmailUpdateSchema,
     LanguageUpdateSchema,
     PasswordUpdateSchema,
+    ShippingProfileSchema,
 )
 from core.uploads import MAX_AVATAR_IMAGE_BYTES
 from domains.identity.auth_middleware import get_user_id_from_body_or_token, verify_user_token
@@ -397,3 +398,61 @@ def delete_account(
         invalidate_token(parts[1])
 
     return {"message": "Account deleted successfully"}
+
+
+# ---------------------------------------------------------------------------
+# SPEC-085: saved delivery details (onboarding)
+# ---------------------------------------------------------------------------
+
+MAX_RECIPIENT_NAME_LENGTH = 100
+MAX_ADDRESS_LENGTH = 500
+_PHONE_CHARS = set("0123456789+-() ")
+
+
+def _shipping_payload(row: dict | None) -> dict:
+    row = row or {}
+    return {
+        "recipient_name": row.get("recipient_name"),
+        "phone": row.get("phone"),
+        "shipping_address": row.get("shipping_address"),
+        "onboarded": bool(row.get("onboarded_at")),
+    }
+
+
+@router.get("/{user_id}/shipping-profile")
+def get_shipping_profile(user_id: str, token_user_id: str = Depends(verify_user_token)):
+    """The caller's own saved delivery details."""
+    user_id = get_user_id_from_body_or_token(user_id, token_user_id)
+    return _shipping_payload(IdentityService.get_shipping_profile(user_id))
+
+
+@router.put("/{user_id}/shipping-profile", dependencies=[Depends(verify_user_csrf_token)])
+def put_shipping_profile(
+    user_id: str,
+    payload: ShippingProfileSchema,
+    token_user_id: str = Depends(verify_user_token),
+):
+    """Save delivery details from onboarding, or record that it was skipped.
+
+    Blank fields are not written, so a skip or a partial form never erases a
+    value saved earlier.
+    """
+    user_id = get_user_id_from_body_or_token(user_id, token_user_id)
+    fields: dict[str, str] = {}
+    if not payload.skip:
+        name = (payload.recipient_name or "").strip()
+        phone = (payload.phone or "").strip()
+        address = (payload.shipping_address or "").strip()
+        if len(name) > MAX_RECIPIENT_NAME_LENGTH:
+            raise HTTPException(status_code=400, detail=f"Name cannot exceed {MAX_RECIPIENT_NAME_LENGTH} characters")
+        if phone and (not set(phone) <= _PHONE_CHARS or not 7 <= sum(c.isdigit() for c in phone) <= 15):
+            raise HTTPException(status_code=400, detail="Enter a valid phone number")
+        if len(address) > MAX_ADDRESS_LENGTH:
+            raise HTTPException(status_code=400, detail=f"Address cannot exceed {MAX_ADDRESS_LENGTH} characters")
+        fields = {k: v for k, v in (("recipient_name", name), ("phone", phone), ("shipping_address", address)) if v}
+    try:
+        row = IdentityService.save_shipping_profile(user_id, fields)
+    except Exception as e:
+        logger.error(f"Could not save shipping profile for {user_id}: {e}")
+        raise HTTPException(status_code=500, detail="Could not save your details. Please try again.") from None
+    return _shipping_payload(row)

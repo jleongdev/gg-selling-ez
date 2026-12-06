@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { LogIn, Play, Send, ShoppingCart, Store } from "lucide-react";
+import { AuthCodeForwarder } from "@/components/auth/auth-code-forwarder";
 
 const TELEGRAM_INVITE_URL = "https://t.me/gg_selling_ez_bot";
 
 export default function LandingPage() {
   return (
     <div className="flex flex-col gap-20 py-12">
+      <AuthCodeForwarder />
       {/* Hero */}
       <section className="flex flex-col items-center gap-10 text-center">
         <div>

@@ -62,6 +62,48 @@ class IdentityService:
         except Exception as e:
             logger.warning(f"Could not clean up user_profiles for {user_id}: {e}")
 
+    SHIPPING_FIELDS = ("recipient_name", "phone", "shipping_address")
+
+    @staticmethod
+    def get_shipping_profile(user_id: str, supabase_client: Any = None) -> dict | None:
+        """The buyer's saved delivery details (SPEC-085), or None.
+
+        Returns {recipient_name, phone, shipping_address, onboarded_at}; any
+        field may be None. Fails closed: no user id, no row, or an error is None.
+        """
+        if not user_id:
+            return None
+        client = supabase_client or admin_supabase
+        try:
+            rows = (
+                client.table("user_profiles")
+                .select("recipient_name, phone, shipping_address, onboarded_at")
+                .eq("id", user_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+        except Exception as e:
+            logger.warning(f"Could not load shipping profile for {user_id}: {e}")
+            return None
+        return rows[0] if rows else None
+
+    @staticmethod
+    def save_shipping_profile(user_id: str, fields: dict, supabase_client: Any = None) -> dict:
+        """Upsert the buyer's delivery details and mark onboarding as seen.
+
+        Only the keys in `fields` change; an empty dict records a skip.
+        """
+        from datetime import UTC, datetime
+
+        client = supabase_client or admin_supabase
+        row = {k: v for k, v in fields.items() if k in IdentityService.SHIPPING_FIELDS}
+        now = datetime.now(UTC).isoformat()
+        row.update({"id": user_id, "onboarded_at": now, "updated_at": now})
+        client.table("user_profiles").upsert(row, on_conflict="id").execute()
+        return IdentityService.get_shipping_profile(user_id, supabase_client=client) or row
+
     # GoTrue's admin endpoint returns 50 users per page unless told otherwise,
     # so an unpaged `list_users()` silently stopped at 50 accounts (audit SCL-2).
     USERS_PAGE_SIZE = 1000
