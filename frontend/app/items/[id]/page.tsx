@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Calendar,
   CheckCircle,
+  CreditCard,
   Loader2,
   MessageCircle,
   Tag,
@@ -14,6 +15,7 @@ import {
 
 import ItemGallery from "@/components/item/item-gallery";
 import SellerBadge from "@/components/item/seller-badge";
+import { useBuyNow } from "@/hooks/use-buy-now";
 import { useItem } from "@/hooks/use-item";
 import { ApiError } from "@/lib/errors";
 import { formatMYR, formatDate, conditionLabel } from "@/lib/format";
@@ -33,6 +35,7 @@ function ItemDetail({ item }: ItemDetailProps) {
     item.discounted_price !== null &&
     item.discounted_price < item.price;
   const sold = isSold(item);
+  const { buyNow, pending, error } = useBuyNow(item.item_id ?? item.id);
 
   return (
     <div className="grid gap-8 lg:grid-cols-2">
@@ -90,13 +93,39 @@ function ItemDetail({ item }: ItemDetailProps) {
             Sold — negotiation closed
           </button>
         ) : (
-          <Link
-            href={`/items/${item.item_id ?? item.id}/chat`}
-            className="btn-primary inline-flex items-center justify-center gap-2 px-6 py-3 text-center font-semibold"
-          >
-            <MessageCircle size={18} aria-hidden="true" />
-            Negotiate with AI
-          </Link>
+          <div className="flex flex-col gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={buyNow}
+                disabled={pending}
+                className="btn-primary inline-flex items-center justify-center gap-2 px-6 py-3 text-center font-semibold"
+              >
+                {pending ? (
+                  <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <CreditCard size={18} aria-hidden="true" />
+                )}
+                {pending ? "Starting checkout…" : `Buy now · ${formatMYR(price)}`}
+              </button>
+              <Link
+                href={`/items/${item.item_id ?? item.id}/chat`}
+                className="btn-secondary inline-flex items-center justify-center gap-2 px-6 py-3 text-center font-semibold"
+              >
+                <MessageCircle size={18} aria-hidden="true" />
+                Negotiate with AI
+              </Link>
+            </div>
+            {error && (
+              <p
+                role="alert"
+                className="flex items-center gap-2 border border-bark bg-sand px-4 py-2 text-sm font-medium text-ink"
+              >
+                <AlertCircle size={16} aria-hidden="true" className="shrink-0" />
+                {error}
+              </p>
+            )}
+          </div>
         )}
 
         <Link

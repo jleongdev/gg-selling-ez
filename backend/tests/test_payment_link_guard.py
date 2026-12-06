@@ -241,3 +241,17 @@ async def test_chat_stream_passes_a_real_issued_link_through(monkeypatch):
     out = "".join(c for c in [x async for x in bot.chat_stream(USER, "2500?", item_id=ITEM)] if isinstance(c, str))
 
     assert REAL in out
+
+
+def test_another_items_link_is_stripped_when_an_item_is_in_context():
+    other = "https://buy.stripe.com/test_other_item"
+    with (
+        patch("domains.billing.payment_state.get_pending_payment", lambda *a: None),
+        patch(
+            "domains.billing.payment_state.get_active_payments_for_user",
+            lambda *a: [{"payment_url": other}],
+        ),
+    ):
+        assert issued_payment_urls(USER, ITEM) == set()
+        assert issued_payment_urls(USER, None) == {other}
+        assert other not in sanitize_payment_links(f"[Pay]({other})", USER, ITEM)

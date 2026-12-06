@@ -34,7 +34,7 @@ def issued_payment_urls(user_id: str | None, item_id: str | None) -> set[str]:
     """Every checkout URL this server has actually issued to this buyer.
 
     Scoped to the pair when an item is in context, and widened to the buyer's
-    other live links otherwise — the agent can legitimately hand back a link
+    live links only when no item is in context — the agent can legitimately hand back a link
     created in an earlier turn whose item context has since been dropped.
 
     Returns an empty set on any failure: a cache hiccup must strip links, not
@@ -48,9 +48,13 @@ def issued_payment_urls(user_id: str | None, item_id: str | None) -> set[str]:
         from domains.billing import BillingService
 
         if item_id:
+            # With an item in context, only that item's link may be shown.
+            # Chat memory spans items, so the agent can otherwise repeat a
+            # link issued for a different item (observed in e2e).
             pending = BillingService.get_pending_payment(user_id, item_id)
             if pending and pending.get("payment_url"):
                 urls.add(str(pending["payment_url"]))
+            return urls
 
         for entry in BillingService.get_active_payments_for_user(user_id) or []:
             url = entry.get("payment_url") if isinstance(entry, dict) else entry

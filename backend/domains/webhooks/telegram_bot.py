@@ -161,11 +161,22 @@ async def _complete_onboarding(chat_id: int, telegram_id: int, state: dict) -> N
 
 async def _handle_text(chat_id: int, telegram_id: int, text: str) -> None:
     state = await get_state(chat_id)
-    if state is None or state.get("step") in (None, "done", "menu"):
+    if state is None or state.get("step") in (None, "done", "menu", "published"):
+        if text.startswith("/"):
+            await _handle_start(chat_id, telegram_id, None, None)
+            return
+        # A registered seller with no live flow is asking a question: answer
+        # it instead of re-sending the menu (or, at "published", saying
+        # nothing at all).
+        if _seller_exists(SellerService.get_telegram_seller(telegram_id)):
+            from domains.webhooks.telegram_listing import answer_seller_question
+
+            await answer_seller_question(chat_id, telegram_id, text)
+            return
         # No live conversation (SPEC-082): free text after a cleared state is
         # treated as a consent answer so "Okay I want to register" works
         # without resending /start. Otherwise start the consent flow.
-        if state is None and not text.startswith("/"):
+        if state is None:
             state = {"step": "consent", "telegram_id": telegram_id, "username": None, "name": None, "phone": None}
             await set_state(chat_id, state)
         else:

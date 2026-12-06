@@ -1,12 +1,13 @@
-// Render chat text, turning server-issued Stripe links into anchors.
+// Render chat text. A server-issued Stripe link becomes a "Buy now" card.
 //
-// The AI writes the payment URL as plain text (sometimes as a Markdown link).
-// Only Stripe Checkout / Payment Link hosts become clickable — SPEC-058 says a
+// The AI writes the payment URL as a Markdown link or as plain text. Only
+// Stripe Checkout / Payment Link hosts are rendered as a card — SPEC-058 says a
 // payment URL must be server-issued, and the security rules require an
 // allowlist before any external link is rendered. Everything else stays text.
 
 import type { ReactNode } from "react";
-import { ExternalLink } from "lucide-react";
+import { CreditCard, ShieldCheck } from "lucide-react";
+import { formatMYR } from "@/lib/format";
 
 const ALLOWED_LINK_HOSTS = new Set(["checkout.stripe.com", "buy.stripe.com"]);
 
@@ -24,14 +25,78 @@ function safeStripeUrl(raw: string): string | null {
 // Markdown link first, then a bare URL. The bare pattern stops at whitespace,
 // quotes, and brackets; sentence punctuation is trimmed below.
 const LINK_PATTERN = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>"'()]+/g;
+const PRICE_PATTERN = /RM\s?(\d[\d,]*(?:\.\d{1,2})?)/i;
 
-export function MessageContent({ content }: { content: string }) {
+function priceFrom(text: string | undefined): number | null {
+  if (!text) return null;
+  const match = PRICE_PATTERN.exec(text);
+  if (!match) return null;
+  const value = Number(match[1].replace(/,/g, ""));
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+// Streamed replies carry blank lines around status tokens; keep at most one
+// empty line between paragraphs and none at the ends.
+function tidy(text: string): string {
+  return text.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function BuyNowCard({ href, price }: { href: string; price: number | null }) {
+  return (
+    <div className="my-2 flex flex-col gap-3 border border-coffee bg-cream p-3 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-wide text-coffee">
+          Deal agreed
+        </p>
+        <p className="text-lg font-bold text-ink">
+          {price !== null ? formatMYR(price) : "Negotiated price"}
+        </p>
+        <p className="flex items-center gap-1 text-xs text-coffee">
+          <ShieldCheck size={12} aria-hidden="true" />
+          Secure payment by Stripe · link valid for 3 days
+        </p>
+      </div>
+      <a
+        href={href}
+        rel="noopener noreferrer"
+        className="btn-primary inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold no-underline"
+      >
+        <CreditCard size={15} aria-hidden="true" />
+        Buy now{price !== null ? ` · ${formatMYR(price)}` : ""}
+      </a>
+    </div>
+  );
+}
+
+export function MessageContent({
+  content,
+  fallbackPrice = null,
+}: {
+  content: string;
+  // The negotiated price, used when the link label carries no amount.
+  fallbackPrice?: number | null;
+}) {
+  const text = tidy(content);
   const nodes: ReactNode[] = [];
+  let buffer = "";
   let last = 0;
   let match: RegExpExecArray | null;
   LINK_PATTERN.lastIndex = 0;
 
-  while ((match = LINK_PATTERN.exec(content)) !== null) {
+  // Plain text is flushed only around a card, so line breaks stay intact.
+  const flush = () => {
+    const value = buffer.replace(/^\s*\n|\n\s*$/g, "");
+    if (value.trim()) {
+      nodes.push(
+        <span key={`t${nodes.length}`} className="block whitespace-pre-line">
+          {value}
+        </span>,
+      );
+    }
+    buffer = "";
+  };
+
+  while ((match = LINK_PATTERN.exec(text)) !== null) {
     const start = match.index;
     const markdownLabel = match[1];
     const markdownUrl = match[2];
@@ -47,36 +112,24 @@ export function MessageContent({ content }: { content: string }) {
       rawUrl = trimmed;
     }
 
-    if (start > last) nodes.push(content.slice(last, start));
+    buffer += text.slice(last, start);
+    last = start + match[0].length;
 
     const href = safeStripeUrl(rawUrl);
     if (href) {
-      nodes.push(
-        <a
-          key={`${start}-${href}`}
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-semibold text-coffee underline underline-offset-2 hover:text-ink"
-        >
-          {markdownLabel ?? rawUrl}
-          <ExternalLink
-            size={12}
-            aria-hidden="true"
-            className="ml-0.5 inline align-baseline"
-          />
-        </a>,
-      );
-    } else {
-      // Never link a host that is not on the allowlist.
-      nodes.push(markdownLabel ?? rawUrl);
+      const before = text.slice(Math.max(0, start - 160), start);
+      const price = priceFrom(markdownLabel) ?? priceFrom(before) ?? fallbackPrice;
+      flush();
+      nodes.push(<BuyNowCard key={`c${start}`} href={href} price={price} />);
+      continue;
     }
 
-    if (trailing) nodes.push(trailing);
-    last = start + match[0].length;
+    // Never link a host that is not on the allowlist.
+    buffer += (markdownLabel ?? rawUrl) + trailing;
   }
 
-  if (last < content.length) nodes.push(content.slice(last));
+  buffer += text.slice(last);
+  flush();
 
-  return <p className="whitespace-pre-line break-words leading-relaxed">{nodes}</p>;
+  return <div className="break-words leading-relaxed">{nodes}</div>;
 }

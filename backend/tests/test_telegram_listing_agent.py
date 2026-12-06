@@ -139,6 +139,20 @@ async def test_rejection_respects_decision_and_allows_restart(
     assert state["step"] == "contact"
 
 
+async def test_consent_passes_pending_text_and_preserves_reply(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+):
+    await _text(client, 1, 805, "/start")
+    mock_send.reset_mock()
+    mock_llm.ainvoke.reset_mock()
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "other"})
+
+    await _text(client, 2, 805, "maybe later?", from_={"id": 805})
+    prompt_arg = mock_llm.ainvoke.call_args[0][0][0][1]
+    assert "maybe later?" in prompt_arg
+    assert "didn't catch that" in _texts(mock_send).lower()
+
+
 async def test_existing_seller_recognized_no_duplicate_record(
     client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
 ):
@@ -2359,3 +2373,55 @@ async def test_missing_seller_at_publish_registers_instead_of_fk_error(
     mock_create_item.assert_called_once()  # insert proceeded, not failed
     texts = _texts(mock_send)
     assert "/items/" in texts  # successful publication message
+
+
+# ---------------------------------------------------------------------------
+# Seller Q&A: idle and published sellers get an answer, not silence.
+# ---------------------------------------------------------------------------
+
+_REGISTERED = {
+    "telegram_id": 7100,
+    "created_at": "2026-12-03T00:00:00Z",
+    "updated_at": "2026-12-03T01:00:00Z",
+}
+
+
+def _llm_text(text: str):
+    msg = MagicMock()
+    msg.content = text
+    return msg
+
+
+@pytest.mark.parametrize("cached_step", ["published", "menu", "done", None])
+async def test_registered_seller_question_is_answered(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm, cached_step
+):
+    if cached_step:
+        cache.redis_client.setex("tg:state:7100", 1800, json.dumps({"step": cached_step, "telegram_id": 7100}))
+    else:
+        cache.redis_client.delete("tg:state:7100")
+    mock_seller_service.get_telegram_seller.return_value = _REGISTERED
+    mock_catalog_service.list_items_by_seller.return_value = [
+        {"id": "abc", "name": "Desk Lamp", "price": 40, "status": "available"}
+    ]
+    mock_llm.ainvoke.return_value = _llm_text("You have **1** listing: Desk Lamp.")
+
+    await _text(client, 1, 7100, "how many items do I have?")
+
+    prompt = mock_llm.ainvoke.call_args[0][0][0][1]
+    assert "how many items do I have?" in prompt and "Desk Lamp" in prompt
+    last = mock_send.await_args_list[-1]
+    assert "You have 1 listing: Desk Lamp." in str(last.args)
+    assert "menu:create" in json.dumps(last.kwargs.get("reply_markup"))
+    mock_seller_service.upsert_telegram_seller.assert_not_called()
+
+
+async def test_seller_question_llm_failure_falls_back_to_menu(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+):
+    cache.redis_client.setex("tg:state:7101", 1800, json.dumps({"step": "published", "telegram_id": 7101}))
+    mock_seller_service.get_telegram_seller.return_value = {**_REGISTERED, "telegram_id": 7101}
+    mock_llm.ainvoke.side_effect = RuntimeError("down")
+
+    await _text(client, 1, 7101, "hello?")
+    assert "couldn't answer" in _texts(mock_send)
