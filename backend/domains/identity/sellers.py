@@ -86,6 +86,27 @@ class SellerService:
         return res.data[0] if res and res.data else None
 
     @staticmethod
+    def set_seller_language(telegram_id: int, language: str, supabase_client: Any = None) -> dict | None:
+        """Persist a seller's preferred conversation language (SPEC-086).
+
+        Valid values: en / zh / ms. The column is additive (migration
+        20261205000000); if the column is absent (migration not yet applied),
+        the update fails and None is returned — callers must handle that
+        honestly rather than claiming the preference was saved.
+        """
+        tid = _require_telegram_id(telegram_id)
+        if language not in ("en", "zh", "ms"):
+            raise ValueError("language must be one of: en, zh, ms")
+        client = supabase_client or admin_supabase
+        res = (
+            client.table("telegram_sellers")
+            .update({"preferred_language": language, "updated_at": datetime.now(UTC).isoformat()})
+            .eq("telegram_id", tid)
+            .execute()
+        )
+        return res.data[0] if res and res.data else None
+
+    @staticmethod
     def list_telegram_sellers(supabase_client: Any = None) -> list[dict]:
         """List all Telegram consignment sellers, newest first."""
         client = supabase_client or admin_supabase

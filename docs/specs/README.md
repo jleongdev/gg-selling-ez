@@ -120,5 +120,8 @@ tests that prove it. No non-trivial change starts without one (see [`AGENTS.md`]
 | [SPEC-081](SPEC-081-telegram-webhook-and-seller-onboarding.md) | Telegram Webhook and Seller Onboarding (Day 1) | complete |
 | [SPEC-082](SPEC-082-telegram-ai-seller-assistant.md) | Telegram AI Seller Assistant and Automated Listing Creation | complete |
 | [SPEC-083](SPEC-083-telegram-listing-management.md) | Telegram Listing Management — Check Status, Edit, Delete | in-progress |
+| [SPEC-084](SPEC-084-buy-now-and-seller-qa.md) | Buy Now, Chat Payment Card, and Telegram Seller Q&A | complete |
+| [SPEC-085](SPEC-085-signup-confirm-and-buyer-onboarding.md) | Sign-up Confirmation, Buyer Onboarding, and Saved Delivery Details | complete |
+| [SPEC-086](SPEC-086-telegram-language-preference.md) | Telegram Multilingual Language Preference | in-progress |
 <!-- END GENERATED -->
 <!-- vale on -->

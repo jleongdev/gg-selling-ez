@@ -122,27 +122,78 @@ async def _handle_start(chat_id: int, telegram_id: int, username: str | None, di
 
     if state is None:
         if _onboarding_complete(seller):
+            # SPEC-086: a completed seller without a saved language still
+            # picks one (no re-registration).
+            from domains.webhooks.telegram_listing import (
+                SUPPORTED_LANGUAGES,
+                _language_keyboard,
+                _language_prompt_text,
+            )
+
+            if seller.get("preferred_language") not in SUPPORTED_LANGUAGES:
+                state = {
+                    "step": "lang_select",
+                    "telegram_id": telegram_id,
+                    "name": None,
+                    "phone": None,
+                    "language": None,
+                }
+                await set_state(chat_id, state)
+                await _send(chat_id, _language_prompt_text(), _language_keyboard())
+                return
             await _show_menu(chat_id, telegram_id)
             return
-        # New seller (SPEC-082): conversational consent instead of a
-        # pre-emptive upsert. The seller row is created only when they agree
-        # and their contact details validate.
-        state = {"step": "consent", "telegram_id": telegram_id, "username": username, "name": None, "phone": None}
-        await set_state(chat_id, state)
-        from domains.webhooks.telegram_listing import _CONSENT_PROMPT
+        # SPEC-086: new sellers (and registered sellers without a saved
+        # preference) choose a language first. Registration itself starts
+        # after selection, in the chosen language.
+        from domains.webhooks.telegram_listing import (
+            _language_keyboard,
+            _language_prompt_text,
+            _seller_language,
+            _t,
+        )
 
-        await _send(chat_id, _CONSENT_PROMPT)
+        preferred = _seller_language(SellerService, telegram_id, None)
+        if seller_missing or preferred is None or preferred not in ("en", "zh", "ms"):
+            state = {
+                "step": "language" if seller_missing else "lang_select",
+                "telegram_id": telegram_id,
+                "username": username,
+                "name": None,
+                "phone": None,
+                "language": None,
+            }
+            await set_state(chat_id, state)
+            await _send(chat_id, _language_prompt_text(), _language_keyboard())
+            return
+        state = {
+            "step": "consent",
+            "telegram_id": telegram_id,
+            "username": username,
+            "name": None,
+            "phone": None,
+            "language": preferred,
+        }
+        await set_state(chat_id, state)
+        await _send(chat_id, _t(preferred, "welcome_register"))
         return
 
     # Incomplete onboarding with live state: resume at the saved step —
     # but a missing seller row invalidates any cached 'menu'/'done' state:
     # registration must run first (live bug fix).
     if seller_missing and state.get("step") in ("menu", "done", "published"):
-        state = {"step": "consent", "telegram_id": telegram_id, "username": username, "name": None, "phone": None}
-        await set_state(chat_id, state)
-        from domains.webhooks.telegram_listing import _CONSENT_PROMPT
+        from domains.webhooks.telegram_listing import _language_keyboard, _language_prompt_text
 
-        await _send(chat_id, _CONSENT_PROMPT)
+        state = {
+            "step": "language",
+            "telegram_id": telegram_id,
+            "username": username,
+            "name": None,
+            "phone": None,
+            "language": None,
+        }
+        await set_state(chat_id, state)
+        await _send(chat_id, _language_prompt_text(), _language_keyboard())
         return
 
     step = state.get("step", "phone")
@@ -195,6 +246,17 @@ async def _handle_text(chat_id: int, telegram_id: int, text: str) -> None:
     step = state.get("step")
 
     # SPEC-082 conversational flow steps route through the listing graph.
+    if step in ("language", "lang_select"):
+        # Text during language selection: re-prompt (buttons are the input).
+        from domains.webhooks.telegram_listing import (
+            _language_keyboard,
+            _language_prompt_text,
+            _review_keyboard,  # noqa: F401 (routing hint)
+        )
+
+        await _send(chat_id, _language_prompt_text(), _language_keyboard())
+        return
+
     if step in ("consent", "contact", "photos", "review", "min_price"):
         from domains.webhooks.telegram_listing import run_listing_step
 
@@ -319,6 +381,19 @@ async def process_update(update: dict) -> None:
             return
 
         text = message.get("text")
+        if text and text.startswith("/language"):
+            state = await get_state(chat_id) or {"telegram_id": telegram_id, "language": None}
+            # lang_select step: the choice RESTORES the saved step so an
+            # in-flight draft/progress continues in the new language.
+            state["step_before_lang"] = state.get("step")
+            state["step"] = "lang_select"
+            state["lang_switch"] = True
+            await set_state(chat_id, state)
+            from domains.webhooks.telegram_listing import _language_keyboard, _language_prompt_text
+
+            await _send(chat_id, _language_prompt_text(), _language_keyboard())
+            await mark_update_done(update_id)
+            return
         if text and text.startswith("/start"):
             await _handle_start(
                 chat_id,
@@ -334,6 +409,8 @@ async def process_update(update: dict) -> None:
                 "photos",
                 "review",
                 "min_price",
+                "language",
+                "lang_select",
                 "mgmt_edit_pick",
                 "mgmt_edit_field",
                 "mgmt_edit_value",
@@ -347,16 +424,22 @@ async def process_update(update: dict) -> None:
                 from domains.webhooks.telegram_listing import handle_callback
 
                 handled = await handle_callback(chat_id, telegram_id, state, callback["data"])
-            elif callback["data"] in (
-                "menu:status",
-                "menu:edit",
-                "menu:delete",
-                "menu:ship",
-                "mgmt:confirm_ship",
-                "mgmt:back_to_menu",
-                "mgmt:confirm_edit",
-                "mgmt:confirm_delete",
-                "mgmt:cancel",
+            elif (
+                callback["data"].startswith("lang:")
+                or callback["data"]
+                in (
+                    "menu:status",
+                    "menu:edit",
+                    "menu:delete",
+                    "menu:ship",
+                    "mgmt:confirm_ship",
+                    "mgmt:back_to_menu",
+                    "mgmt:confirm_edit",
+                    "mgmt:confirm_delete",
+                    "mgmt:cancel",
+                    "mgmt:edit_details",
+                )
+                or callback["data"].startswith("mgmt:do_publish:")
             ):
                 # SPEC-083: management flows run outside the listing-draft steps.
                 from domains.webhooks.telegram_listing import handle_callback

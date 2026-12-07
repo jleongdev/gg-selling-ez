@@ -172,6 +172,7 @@ async def test_repeated_start_idempotent_resume_incomplete_onboarding(
 async def test_start_completed_seller_shows_main_menu(client, mock_send, mock_seller_service, mock_catalog_service):
     mock_seller_service.get_telegram_seller.return_value = {
         "telegram_id": 950,
+        "preferred_language": "en",
         "phone": "0123456789",
         "email": "seller@example.com",
         "created_at": "2026-12-02T00:00:00Z",
@@ -326,6 +327,7 @@ async def test_state_expires_after_ttl(client, mock_send, mock_seller_service, m
 async def test_menu_zero_items_create_listing_only(client, mock_send, mock_seller_service, mock_catalog_service):
     mock_seller_service.get_telegram_seller.return_value = {
         "telegram_id": 930,
+        "preferred_language": "en",
         "phone": None,
         "email": None,
         "created_at": "2026-12-02T00:00:00Z",
@@ -341,6 +343,7 @@ async def test_menu_zero_items_create_listing_only(client, mock_send, mock_selle
 async def test_menu_existing_items_full_crud(client, mock_send, mock_seller_service, mock_catalog_service):
     mock_seller_service.get_telegram_seller.return_value = {
         "telegram_id": 931,
+        "preferred_language": "en",
         "phone": None,
         "email": None,
         "created_at": "2026-12-02T00:00:00Z",
@@ -363,6 +366,7 @@ async def test_item_count_from_catalog_service_not_direct_query(
     """The bot must count items through CatalogService, never Supabase."""
     mock_seller_service.get_telegram_seller.return_value = {
         "telegram_id": 932,
+        "preferred_language": "en",
         "phone": None,
         "email": None,
         "created_at": "2026-12-02T00:00:00Z",
@@ -498,6 +502,7 @@ async def test_ttl_expiry_completed_seller_shows_menu(client, mock_send, mock_se
     # update_seller_contact bumps updated_at, so the row reports completion.
     mock_seller_service.get_telegram_seller.return_value = {
         "telegram_id": 961,
+        "preferred_language": "en",
         "created_at": "2026-12-02T00:00:00Z",
         "updated_at": "2026-12-02T01:00:00Z",
         "phone": None,

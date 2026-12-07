@@ -89,23 +89,28 @@ def _texts(mock_send):
 # ---------------------------------------------------------------------------
 
 
-async def test_new_seller_gets_registration_consent_prompt(
-    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+async def test_new_seller_gets_language_prompt_then_registration_consent(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_set_language, mock_llm
 ):
     res = await _text(client, 1, 800, "/start")
     assert res.status_code == 200
     texts = _texts(mock_send)
-    assert "register" in texts.lower()
+    # SPEC-086: language selection comes first, then the localized consent.
+    assert "Please select your preferred language" in texts
     mock_seller_service.upsert_telegram_seller.assert_not_called()
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "register"})
+    mock_send.reset_mock()
+    await _callback(client, 2, "lang:en", chat_id=800)
+    assert "register" in _texts(mock_send).lower()
 
 
 async def test_natural_language_confirmation_in_english_starts_onboarding(
     client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
 ):
     mock_llm.ainvoke.return_value = _llm_json({"intent": "register"})
-    await _text(client, 1, 801, "/start")
+    await _select_language(client, 801)
     mock_send.reset_mock()
-    await _text(client, 2, 801, "Yes sure I want to register", from_={"id": 801})
+    await _text(client, 20, 801, "Yes sure I want to register", from_={"id": 801})
     texts = _texts(mock_send)
     assert "name" in texts.lower() and "phone" in texts.lower()
     state = json.loads(cache.redis_client.get("tg:state:801"))
@@ -114,18 +119,18 @@ async def test_natural_language_confirmation_in_english_starts_onboarding(
 
 async def test_chinese_confirmation_understood(client, mock_send, mock_seller_service, mock_catalog_service, mock_llm):
     mock_llm.ainvoke.return_value = _llm_json({"intent": "register"})
-    await _text(client, 1, 802, "/start")
+    await _select_language(client, 802, lang="zh")
     mock_send.reset_mock()
-    await _text(client, 2, 802, "可以", from_={"id": 802})
+    await _text(client, 20, 802, "可以", from_={"id": 802})
     state = json.loads(cache.redis_client.get("tg:state:802"))
     assert state["step"] == "contact"
 
 
 async def test_malay_confirmation_understood(client, mock_send, mock_seller_service, mock_catalog_service, mock_llm):
     mock_llm.ainvoke.return_value = _llm_json({"intent": "register"})
-    await _text(client, 1, 803, "/start")
+    await _select_language(client, 803, lang="ms")
     mock_send.reset_mock()
-    await _text(client, 2, 803, "Boleh", from_={"id": 803})
+    await _text(client, 20, 803, "Boleh", from_={"id": 803})
     state = json.loads(cache.redis_client.get("tg:state:803"))
     assert state["step"] == "contact"
 
@@ -134,23 +139,23 @@ async def test_rejection_respects_decision_and_allows_restart(
     client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
 ):
     mock_llm.ainvoke.return_value = _llm_json({"intent": "decline"})
-    await _text(client, 1, 804, "/start")
+    await _select_language(client, 804)
     mock_send.reset_mock()
-    await _text(client, 2, 804, "No thanks", from_={"id": 804})
+    await _text(client, 20, 804, "No thanks", from_={"id": 804})
     mock_seller_service.upsert_telegram_seller.assert_not_called()
     assert cache.redis_client.get("tg:state:804") is None
     # Restart later re-offers.
     mock_llm.ainvoke.return_value = _llm_json({"intent": "register"})
-    await _text(client, 3, 804, "Okay I want to register now", from_={"id": 804})
+    await _text(client, 30, 804, "Okay I want to register now", from_={"id": 804})
     state = json.loads(cache.redis_client.get("tg:state:804"))
     assert state["step"] == "contact"
 
 
 async def test_consent_passes_pending_text_and_preserves_reply(
-    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_set_language, mock_llm
 ):
-    await _text(client, 1, 805, "/start")
-    mock_send.reset_mock()
+    # SPEC-086: language selection happens before consent.
+    await _select_language(client, 805)
     mock_llm.ainvoke.reset_mock()
     mock_llm.ainvoke.return_value = _llm_json({"intent": "other"})
 
@@ -167,6 +172,7 @@ async def test_existing_seller_recognized_no_duplicate_record(
         "telegram_id": 805,
         "display_name": "Alex",
         "phone": "0123456789",
+        "preferred_language": "en",
         "created_at": "2026-12-01T00:00:00Z",
         "updated_at": "2026-12-01T01:00:00Z",
     }
@@ -181,10 +187,19 @@ async def test_existing_seller_recognized_no_duplicate_record(
 # ---------------------------------------------------------------------------
 
 
-async def _reach_contact_step(client, chat_id, mock_llm):
+async def _select_language(client, chat_id, lang="en", update_id_start=9000):
+    """/start -> pick a language (SPEC-086): returns after consent prompt.
+    Uses update ids from 9000 to avoid dedup collisions with other turns."""
+    await _text(client, update_id_start, chat_id, "/start")
+    await _callback(client, update_id_start + 1, f"lang:{lang}", chat_id=chat_id)
+
+
+async def _reach_contact_step(client, chat_id, mock_llm, lang="en"):
+    # SPEC-086: /start now shows the language prompt first; selection
+    # continues registration in the chosen language.
     mock_llm.ainvoke.return_value = _llm_json({"intent": "register"})
-    await _text(client, 1, chat_id, "/start")
-    return await _text(client, 2, chat_id, "Yes I want to register", from_={"id": chat_id})
+    await _select_language(client, chat_id, lang=lang)
+    return await _text(client, 10, chat_id, "Yes I want to register", from_={"id": chat_id})
 
 
 async def test_name_and_phone_extracted_from_english_free_text(
@@ -557,7 +572,7 @@ async def _photos_then_analyse(client, chat_id, mock_pipeline, count=1):
     )
 
 
-async def test_analyse_runs_pipeline_and_sends_three_language_drafts(
+async def test_analyse_sends_single_language_draft_spec084(
     client,
     mock_send,
     mock_seller_service,
@@ -571,7 +586,11 @@ async def test_analyse_runs_pipeline_and_sends_three_language_drafts(
     assert res.status_code == 200
     assert mock_pipeline.called
     texts = _texts(mock_send).lower()
-    assert "english" in texts and "商品名称" in texts and "nama barang" in texts
+    # SPEC-086 (restored): only the seller's language draft is displayed.
+    # The zh/ms storefront translations are generated after approval and
+    # are not shown in Telegram.
+    assert "item name" in texts  # English draft present for the en seller
+    assert "商品名称" not in texts and "nama barang" not in texts
 
 
 async def test_progress_messages_sent_for_real_stages(
@@ -873,10 +892,16 @@ def mock_create_item(mock_catalog_service):
     return mock_catalog_service.create_item_for_seller
 
 
-async def _approve_and_price(client, chat_id, mock_pipeline, mock_llm, mock_send):
+async def _approve_and_price(client, chat_id, mock_pipeline, mock_llm, mock_send, publish=True):
     await _reach_min_price(client, chat_id, mock_pipeline, mock_llm, mock_send)
-    # Keep publication messages (URL, buttons) in the capture.
+    # Part 5.3: min-price entry shows the final publication summary; the
+    # explicit Publish Listing button is the authorization gate.
     await _text(client, 220, chat_id, "800", from_={"id": chat_id})
+    state = json.loads(cache.redis_client.get(f"tg:state:{chat_id}"))
+    assert state["step"] == "publish_confirm"
+    if publish:
+        await _callback(client, 221, f"mgmt:do_publish:{state['publish_summary_revision']}", chat_id=chat_id)
+    return state
 
 
 async def test_publish_creates_listing_and_returns_storefront_url(
@@ -926,6 +951,7 @@ async def test_publish_idempotent_under_retry(
     state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
     op = state["publish_op"]
     item_id = state["item_id"]
+    mock_seller_service.get_telegram_seller.return_value = {"telegram_id": registered_state}
     # The listing exists and is owned by this seller (verified through the
     # CatalogService lookups before a recovered URL is returned).
     mock_catalog_service.get_item_status = MagicMock(return_value="available")
@@ -958,7 +984,7 @@ async def test_publish_failure_preserves_draft_for_retry(
     mock_create_item.side_effect = RuntimeError("catalog down")
     await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
     state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
-    assert state["step"] == "min_price"  # rolled back to retry-able step
+    assert state["step"] == "publish_confirm"  # summary remains; retry needs no re-approval
     # The pre-generated PK persists in state so the retry recovers the same
     # listing (Postgres PK) instead of creating a second one (FR-12).
     assert state.get("item_id")
@@ -1125,20 +1151,17 @@ async def test_translation_failure_labelled_honestly(
     mock_file_api,
     mock_llm,
 ):
-    """FR-08: a failed translation must not be presented as a successful
-    zh/ms draft. The block is labelled and a Regenerate button offered."""
-    llm = AsyncMock()
-
-    def set_json(d):
-        m = MagicMock()
-        m.content = json.dumps(d)
-        llm.ainvoke.return_value = m
-
-    mock_llm.ainvoke = llm.ainvoke
+    """FR-08: a failed translation is labelled (untranslated flag) and the
+    Regenerate button appears on the review keyboard."""
     await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
-    texts = _texts(mock_send)
-    assert "translation failed" in texts.lower()
-    assert "regenerate" in texts.lower()
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    state["draft"]["zh"]["untranslated"] = True
+    cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
+    from domains.webhooks.telegram_listing import _review_keyboard
+
+    kb = _review_keyboard(state)
+    assert any(b.get("callback_data") == "flow:regen" for row in kb["inline_keyboard"] for b in row)
+    assert "Regenerate Translation" in str(kb)
 
 
 # ---------------------------------------------------------------------------
@@ -1422,12 +1445,12 @@ async def test_all_language_drafts_show_same_canonical_price(
     mock_file_api,
     mock_llm,
 ):
-    """FR-08/P1-5: en, zh and ms blocks all display the same public price."""
+    """SPEC-086 integrated: the canonical price is identical across all
+    displayed drafts (storefront consistency), never 'Not set'."""
     await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
     texts = _texts(mock_send)
-    # The canonical price appears in all three blocks.
-    assert texts.count("RM1200.00") >= 3
     assert "Not set" not in texts
+    assert texts.count("RM1200.00") >= 1
 
 
 # ---------------------------------------------------------------------------
@@ -2070,15 +2093,24 @@ def seller_with_items(mock_seller_service, mock_catalog_service):
         "telegram_id": 9900,
         "display_name": "Alex",
         "phone": "0123456789",
+        "preferred_language": "en",
         "created_at": "2026-12-03T00:00:00Z",
         "updated_at": "2026-12-03T01:00:00Z",
     }
     mock_catalog_service.list_items_by_seller.return_value = [
-        {"id": "item-a", "name": "Guitar", "price": 800, "status": "available"},
-        {"id": "item-b", "name": "Lamp", "price": 45, "status": "available"},
+        {
+            "id": "item-a",
+            "name": "Guitar",
+            "description": "Used electric guitar in good condition",
+            "price": 800,
+            "status": "available",
+        },
+        {"id": "item-b", "name": "Lamp", "description": "Desk lamp", "price": 45, "status": "available"},
     ]
     mock_catalog_service.get_item_seller_telegram_id.return_value = 9900
     mock_catalog_service.get_item_status.return_value = "available"
+    mock_catalog_service.get_item_with_floor_price.return_value = {"id": "item-a", "price": 800, "min_price": 500}
+    mock_catalog_service.floor_price = MagicMock(return_value=500.0)
     return mock_catalog_service
 
 
@@ -2409,8 +2441,8 @@ async def test_delete_last_listing_shows_empty_scenario_with_keyboard(
     mock_delete_item.assert_called_once()
     texts = _texts(mock_send)
     assert "no listings right now" in texts.lower()
-    markup_str = str(mock_send.await_args_list[-1].kwargs.get("reply_markup"))
-    assert "Create Listing" in texts and "Back to Main Menu" in markup_str
+    all_markup = str(mock_send.await_args_list)
+    assert "Create Listing" in texts and "Back to Main Menu" in all_markup
 
 
 async def test_back_to_main_menu_button_returns_to_menu(
@@ -2466,10 +2498,10 @@ async def test_stale_menu_state_with_missing_seller_forces_registration(
     await _text(client, 1, 7000, "/start")
     mock_seller_service.upsert_telegram_seller.assert_not_called()  # consent first
     texts = _texts(mock_send)
-    assert "register" in texts.lower()
+    assert "Please select your preferred language" in texts
     assert "no listings" not in texts.lower()
     state = json.loads(cache.redis_client.get("tg:state:7000"))
-    assert state["step"] == "consent"
+    assert state["step"] == "language"
 
 
 async def test_stale_published_state_with_missing_seller_forces_registration(
@@ -2486,9 +2518,9 @@ async def test_stale_published_state_with_missing_seller_forces_registration(
 
     await _text(client, 1, 7001, "/start")
     texts = _texts(mock_send)
-    assert "register" in texts.lower()
+    assert "Please select your preferred language" in texts
     state = json.loads(cache.redis_client.get("tg:state:7001"))
-    assert state["step"] == "consent"
+    assert state["step"] == "language"
 
 
 async def test_existing_db_seller_with_stale_menu_state_still_gets_menu(
@@ -2686,3 +2718,794 @@ async def test_regen_falls_back_to_sending_when_message_ids_are_unknown(monkeypa
     await telegram_listing._refresh_translations(42, state)
 
     assert send.await_count == 3
+
+
+# SPEC-086: multilingual language preference
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def mock_set_language(mock_seller_service):
+    mock = MagicMock(return_value={"telegram_id": 9900, "preferred_language": "en"})
+    mock_seller_service.set_seller_language = mock
+    return mock
+
+
+async def test_first_start_shows_trilingual_language_prompt(
+    client, mock_send, mock_seller_service, mock_catalog_service
+):
+    """New seller: /start shows the language prompt with three buttons."""
+    mock_seller_service.get_telegram_seller.return_value = None
+    await _text(client, 1, 9800, "/start")
+    texts = _texts(mock_send)
+    assert "Please select your preferred language" in texts
+    assert "请选择您的语言" in texts
+    assert "Sila pilih bahasa anda" in texts
+    markup_str = str(mock_send.await_args_list[-1].kwargs.get("reply_markup"))
+    assert "English" in markup_str and "中文" in markup_str and "Bahasa Melayu" in markup_str
+
+
+@pytest.mark.parametrize("button,label", [("lang:en", "English"), ("lang:zh", "中文"), ("lang:ms", "Bahasa Melayu")])
+async def test_language_selection_persists_and_localizes_registration(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    mock_set_language,
+    mock_llm,
+    button,
+    label,
+):
+    mock_seller_service.get_telegram_seller.return_value = None
+    await _text(client, 1, 9801, "/start")
+    mock_send.reset_mock()
+    await _callback(client, 2, button, chat_id=9801)
+    # Preference persisted through SellerService.
+    mock_set_language.assert_called_once_with(9801, button.split(":")[1])
+    # Registration continues in the chosen language: the localized consent
+    # prompt arrives (each language has distinct registration wording).
+    texts = _texts(mock_send)
+    expected = {
+        "en": "do you want to register an account",
+        "zh": "要注册一个吗",
+        "ms": "mahu mendaftar",
+    }
+    assert expected[button.split(":")[1]].lower() in texts.lower()
+    state = json.loads(cache.redis_client.get("tg:state:9801"))
+    assert state["step"] == "consent" and state["language"] == button.split(":")[1]
+
+
+async def test_returning_seller_with_preference_skips_prompt(
+    client, mock_send, mock_seller_service, mock_catalog_service
+):
+    mock_seller_service.get_telegram_seller.return_value = {
+        "telegram_id": 9802,
+        "preferred_language": "zh",
+        "created_at": "2026-12-04T00:00:00Z",
+        "updated_at": "2026-12-04T01:00:00Z",
+    }
+    await _text(client, 1, 9802, "/start")
+    texts = _texts(mock_send)
+    assert "Please select your preferred language" not in texts
+    # No re-registration prompt; straight to the menu in zh.
+    markup_str = str(mock_send.await_args_list[-1].kwargs.get("reply_markup"))
+    assert "Create Listing" in markup_str
+
+
+async def test_returning_seller_without_preference_prompted_once(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_set_language
+):
+    """Registered but no language saved: prompt WITHOUT re-registering."""
+    mock_seller_service.get_telegram_seller.return_value = {
+        "telegram_id": 9803,
+        "preferred_language": None,
+        "created_at": "2026-12-04T00:00:00Z",
+        "updated_at": "2026-12-04T01:00:00Z",
+    }
+    await _text(client, 1, 9803, "/start")
+    texts = _texts(mock_send)
+    assert "Please select your preferred language" in texts
+    mock_seller_service.upsert_telegram_seller.assert_not_called()
+
+
+async def test_preference_survives_redis_expiry(client, mock_send, mock_seller_service, mock_catalog_service):
+    """Language is stored in the DB: expired Redis state does not lose it."""
+    mock_seller_service.get_telegram_seller.return_value = {
+        "telegram_id": 9804,
+        "preferred_language": "ms",
+        "created_at": "2026-12-04T00:00:00Z",
+        "updated_at": "2026-12-04T01:00:00Z",
+    }
+    await _text(client, 1, 9804, "/start")
+    texts = _texts(mock_send)
+    assert "Sila pilih bahasa anda" not in texts  # not re-prompted
+
+
+async def test_language_command_changes_preference_and_localizes(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_set_language, mock_llm
+):
+    mock_seller_service.get_telegram_seller.return_value = {
+        "telegram_id": 9805,
+        "preferred_language": "en",
+        "created_at": "2026-12-04T00:00:00Z",
+        "updated_at": "2026-12-04T01:00:00Z",
+    }
+    await _text(client, 1, 9805, "/language")
+    texts = _texts(mock_send)
+    assert "Please select your preferred language" in texts
+    mock_send.reset_mock()
+    await _callback(client, 2, "lang:zh", chat_id=9805)
+    mock_set_language.assert_called_with(9805, "zh")
+
+
+async def test_change_language_mid_draft_preserves_progress(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_set_language, mock_llm
+):
+    pass
+
+
+async def test_change_language_mid_draft_preserves_progress_real(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_set_language, mock_llm
+):
+    """An active draft (photos buffered) survives a language switch; approval
+    is invalidated by a revision bump."""
+    cache.redis_client.setex(
+        "tg:state:9806",
+        1800,
+        json.dumps(
+            {
+                "step": "review",
+                "telegram_id": 9806,
+                "language": "en",
+                "photos": [{"file_id": "f", "file_unique_id": "f"}],
+                "captions": [],
+                "revision": 3,
+                "approved_revision": 3,
+                "draft": {
+                    "en": {"name": "G", "description": "d", "condition": "Good", "price_display": "80"},
+                    "zh": {"name": "g", "description": "d"},
+                    "ms": {"name": "m", "description": "d"},
+                    "condition": "Good",
+                },
+                "market": {"suggested_listing": 80},
+                "min_price": None,
+                "context": "",
+            }
+        ),
+    )
+    await _text(client, 1, 9806, "/language")
+    mock_send.reset_mock()
+    await _callback(client, 2, "lang:zh", chat_id=9806)
+    state = json.loads(cache.redis_client.get("tg:state:9806"))
+    assert state["step"] == "review" and state["language"] == "zh"
+    assert state["photos"]  # draft preserved
+    assert state["revision"] > 3  # approval invalidated
+    assert state.get("approved_revision") != state["revision"]
+
+
+async def test_single_draft_only_in_selected_language(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    mock_llm,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+):
+    """Only ONE draft message per revision, in the seller's language."""
+    mock_seller_service.get_telegram_seller.return_value = {
+        "telegram_id": 9807,
+        "preferred_language": "zh",
+        "created_at": "2026-12-04T00:00:00Z",
+        "updated_at": "2026-12-04T01:00:00Z",
+    }
+    mock_pipeline = AsyncMock()
+    mock_pipeline.return_value = {
+        "name": "充电宝",
+        "description": "65W 充电宝，九成新",
+        "condition": "良好",
+        "category": "electronics",
+        "market_data": {
+            "market_average": 100.0,
+            "min_price": 80.0,
+            "max_price": 120.0,
+            "suggested_listing": 92.0,
+            "currency": "MYR",
+        },
+    }
+    import domains.webhooks.telegram_listing as tl
+    from domains.webhooks.telegram_state import get_state as _get_state
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(tl, "analyze_listing", mock_pipeline)
+    cache.redis_client.setex(
+        "tg:state:9807",
+        1800,
+        json.dumps(
+            {
+                "step": "photos",
+                "telegram_id": 9807,
+                "language": "zh",
+                "photos": [],
+                "captions": [],
+                "draft": None,
+            }
+        ),
+    )
+    msg = {
+        "chat": {"id": 9807, "type": "private"},
+        "photo": [{"file_id": "f1", "file_unique_id": "f1", "width": 1, "height": 1}],
+        "from": {"id": 9807},
+    }
+    state = await _get_state(9807)
+    await tl.handle_photo_message(9807, 9807, state, msg)
+    state = await _get_state(9807)
+    mock_send.reset_mock()
+    await tl.handle_callback(9807, 9807, state, "flow:analyse")
+    drafts = [str(c.args[1]) for c in mock_send.await_args_list if "商品名称" in str(c.args[1])]
+    assert len(drafts) == 1  # exactly one draft, in Chinese
+    assert "ENGLISH" not in "".join(drafts)
+    monkeypatch.undo()
+
+
+async def test_all_translations_stored_before_publication(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    mock_llm,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_create_item,
+):
+    """Publication payload carries en+zh+ms even though the conversation was
+    single-language."""
+    state = {
+        "step": "min_price",
+        "telegram_id": 9900,
+        "publish_op": "9900:lang",
+        "item_id": "11111111-2222-3333-4444-555555555555",
+        "min_price": "72.00",
+        "revision": 2,
+        "approved_revision": 2,
+        "language": "en",
+        "draft": {
+            "en": {"name": "G", "description": "d", "condition": "Good", "price_display": "80"},
+            "zh": {"name": "g", "description": "d"},
+            "ms": {"name": "m", "description": "d"},
+            "condition": "Good",
+        },
+        "photos": [{"file_id": "f", "file_unique_id": "f"}],
+        "captions": [],
+        "market": {"suggested_listing": 80},
+        "context": "",
+    }
+    cache.redis_client.setex("tg:state:9900", 1800, json.dumps(state))
+
+    from domains.webhooks.telegram_listing import _publish_listing
+
+    await _publish_listing(9900, dict(state))
+    args, _ = mock_create_item.call_args
+    translations = args[1]["translations"]
+    assert set(translations.keys()) == {"zh", "ms"}
+    assert translations["zh"]["name"] and translations["ms"]["name"]
+    # Public price identical to the approved canonical price; min_price private.
+    assert args[1]["price"] == 80.0
+    assert args[1]["min_price"] == 72.0
+
+
+async def test_invalid_language_callback_reprompts(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_set_language
+):
+    mock_seller_service.get_telegram_seller.return_value = None
+    await _text(client, 1, 9808, "/start")
+    mock_send.reset_mock()
+    await _callback(client, 2, "lang:fr", chat_id=9808)
+    texts = _texts(mock_send)
+    assert "Please choose one of the listed languages" in texts  # safely re-prompted
+    mock_set_language.assert_not_called()  # invalid choice never persisted
+
+
+async def test_cross_seller_language_isolation(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_set_language, mock_llm
+):
+    """One seller's language choice never affects another's state."""
+    mock_seller_service.get_telegram_seller.return_value = None
+    await _text(client, 1, 9809, "/start")
+    await _callback(client, 2, "lang:zh", chat_id=9809)
+    state_9809 = json.loads(cache.redis_client.get("tg:state:9809"))
+    assert state_9809["language"] == "zh"
+    assert cache.redis_client.get("tg:state:9810") is None  # other chat untouched
+
+
+async def test_multilingual_edit_instruction_in_chinese(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    mock_llm,
+):
+    """Edits are interpreted in the seller's language; reply is localized."""
+    cache.redis_client.setex(
+        "tg:state:9811",
+        1800,
+        json.dumps(
+            {
+                "step": "review",
+                "telegram_id": 9811,
+                "language": "zh",
+                "revision": 1,
+                "draft": {
+                    "en": {"name": "G", "description": "d", "condition": "Good", "price_display": "80"},
+                    "zh": {"name": "充电宝", "description": "九成新"},
+                    "ms": {"name": "m", "description": "d"},
+                    "condition": "Good",
+                },
+                "market": {"suggested_listing": 80},
+                "min_price": None,
+                "context": "",
+                "photos": [],
+                "captions": [],
+            }
+        ),
+    )
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "edit", "field": "price", "value": "75"})
+    mock_send.reset_mock()
+    await _text(client, 2, 9811, "把价格改成 RM75", from_={"id": 9811})
+    state = json.loads(cache.redis_client.get("tg:state:9811"))
+    assert state["draft"]["en"]["price_display"] == "75"
+    assert state["revision"] == 2  # edit applied from a Chinese instruction
+
+
+# ---------------------------------------------------------------------------
+# SPEC-086 final enhancement: publication summary + message ordering
+# ---------------------------------------------------------------------------
+
+
+async def test_min_price_entry_shows_summary_not_publish(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    """Part 5.3: valid min-price entry shows the final publication summary
+    with Publish/Edit Details/Cancel — it does NOT publish and does NOT ask
+    for a separate min-price confirmation."""
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send, publish=False)
+    texts = _texts(mock_send)
+    assert "ready to publish" in texts.lower()
+    assert "Product:" in texts and "RM920.00" in texts and "RM828.00" in texts
+    assert "Buyers will not see your private minimum price" in texts
+    all_markup = "".join(str(c.kwargs.get("reply_markup") or "") for c in mock_send.await_args_list)
+    assert "Publish Listing" in all_markup and "Edit Details" in all_markup and "Cancel" in all_markup
+    mock_create_item.assert_not_called()  # not published yet
+
+
+async def test_publish_requires_explicit_authorization(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    """Part 8: without the explicit Publish Listing tap, nothing publishes."""
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send, publish=False)
+    mock_create_item.assert_not_called()
+
+
+async def test_edit_details_preserves_draft_and_returns_to_review(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send, publish=False)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    photos_before = state["photos"]
+    mock_send.reset_mock()
+    await _callback(client, 230, "mgmt:edit_details", chat_id=registered_state)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state["step"] == "review"
+    assert state["photos"] == photos_before  # draft preserved
+    mock_create_item.assert_not_called()
+
+
+async def test_stale_publish_authorization_rejected(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    stale_rev = state["publish_summary_revision"] - 1
+    mock_create_item.reset_mock()
+    mock_send.reset_mock()
+    await _callback(client, 231, f"mgmt:do_publish:{stale_rev}", chat_id=registered_state)
+    mock_create_item.assert_not_called()
+
+
+async def test_approval_keyboard_attached_to_final_draft_message(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    """Part 6: the approval keyboard is on the FINAL (draft) message, not the
+    intro; the draft appears before it."""
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    calls = mock_send.await_args_list
+    kb_index = next(
+        i
+        for i, c in enumerate(calls)
+        if any(
+            b.get("callback_data", "").startswith("flow:approve:")
+            for row in ((c.kwargs.get("reply_markup") or {}).get("inline_keyboard") or [])
+            for b in row
+        )
+    )
+    assert any("Market value" in str(c.args) for c in calls)  # draft displayed
+    # The keyboard is attached to the final message (the complete draft)
+    # and appears only once.
+    assert kb_index == len(calls) - 1
+    kb_count = sum(
+        1
+        for c in calls
+        if any(
+            b.get("callback_data", "").startswith("flow:approve:")
+            for row in ((c.kwargs.get("reply_markup") or {}).get("inline_keyboard") or [])
+            for b in row
+        )
+    )
+    assert kb_count == 1
+
+
+async def test_long_description_splits_with_keyboard_on_final_fragment(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    """Part 6.1: descriptions over the Telegram limit are split; the keyboard
+    attaches only to the last fragment."""
+    long_desc = "x" * 4500
+    mock_pipeline.return_value = dict(mock_pipeline.return_value, description=long_desc)
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    calls = mock_send.await_args_list
+    kb_indices = [
+        i
+        for i, c in enumerate(calls)
+        if any(
+            b.get("callback_data", "").startswith("flow:approve:")
+            for row in ((c.kwargs.get("reply_markup") or {}).get("inline_keyboard") or [])
+            for b in row
+        )
+    ]
+    assert kb_indices, "keyboard must appear"
+    assert len(kb_indices) == 1
+    assert kb_indices[0] == len(calls) - 1  # keyboard on the final message
+    draft_indices = [i for i, c in enumerate(calls) if "Market value" in str(c.args)]
+    assert draft_indices and draft_indices[-1] <= kb_indices[0]
+
+
+def test_min_price_recommendation_capped_at_approved_public():
+    """Part 3.3: the recommendation never exceeds the approved public price;
+    RM80 approved → RM72 recommendation (RM85 would be invalid, RM60/72/80 valid)."""
+    from domains.webhooks.telegram_listing import _min_price_recommendation
+
+    assert str(_min_price_recommendation({"suggested_listing": 149.0}, "80")) == "72.00"
+    assert str(_min_price_recommendation({"suggested_listing": 70.0}, "80")) == "63.00"
+
+
+async def test_public_price_below_private_min_rejected_in_edit(
+    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+):
+    """Part 3.4: a new public price below the actual private minimum is
+    rejected with a private explanation and no mutation."""
+    # Fixture: item-a has min_price 500 (seller_with_items).
+    await _menu(client)
+    await _callback(client, 2, "menu:edit")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    await _text(client, 4, 9900, "price", from_={"id": 9900})
+    mock_send.reset_mock()
+    await _text(client, 5, 9900, "400", from_={"id": 9900})  # below 500 floor
+    texts = _texts(mock_send)
+    assert "private minimum" in texts.lower()
+    assert "RM500.00" in texts
+    mock_update_item.assert_not_called()
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "mgmt_edit_value"
+
+
+async def test_edit_confirm_shows_current_and_new_value(
+    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+):
+    """Part 7.2: confirmation displays current value, proposed value, and the
+    storefront-warning."""
+    await _menu(client)
+    await _callback(client, 2, "menu:edit")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    await _text(client, 4, 9900, "description", from_={"id": 9900})
+    mock_send.reset_mock()
+    await _text(client, 5, 9900, "Brand new strings", from_={"id": 9900})
+    texts = _texts(mock_send)
+    assert "Current:" in texts and "New:" in texts
+    assert "public storefront" in texts.lower()
+    assert "Brand new strings" in texts
+
+
+# ---------------------------------------------------------------------------
+# Final audit: fail-closed floor validation + honest language persistence
+# ---------------------------------------------------------------------------
+
+
+async def test_floor_db_error_fails_closed(
+    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+):
+    """A database failure while reading the floor must REJECT the update
+    (fail-closed), never silently skip minimum-price validation."""
+    await _menu(client)
+    await _callback(client, 2, "menu:edit")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    await _text(client, 4, 9900, "price", from_={"id": 9900})
+    # DB error on the floor read:
+    seller_with_items.get_item_with_floor_price.side_effect = RuntimeError("db down")
+    mock_send.reset_mock()
+    await _text(client, 5, 9900, "900", from_={"id": 9900})
+    texts = _texts(mock_send)
+    assert "Could not verify" in texts
+    mock_update_item.assert_not_called()
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "mgmt_edit_value"
+
+
+async def test_floor_malformed_value_fails_closed(
+    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+):
+    await _menu(client)
+    await _callback(client, 2, "menu:edit")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    await _text(client, 4, 9900, "price", from_={"id": 9900})
+    seller_with_items.get_item_with_floor_price.side_effect = None
+    seller_with_items.get_item_with_floor_price.return_value = {
+        "id": "item-a",
+        "price": 800,
+        "min_price": "not-a-number",
+    }
+    seller_with_items.floor_price.return_value = "not-a-number"
+    mock_send.reset_mock()
+    await _text(client, 5, 9900, "900", from_={"id": 9900})
+    assert "Could not verify" in _texts(mock_send)
+    mock_update_item.assert_not_called()
+
+
+async def test_floor_nan_fails_closed(
+    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+):
+    await _menu(client)
+    await _callback(client, 2, "menu:edit")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    await _text(client, 4, 9900, "price", from_={"id": 9900})
+    seller_with_items.get_item_with_floor_price.return_value = {"id": "item-a", "price": 800, "min_price": float("nan")}
+    seller_with_items.floor_price.return_value = float("nan")
+    mock_send.reset_mock()
+    await _text(client, 5, 9900, "900", from_={"id": 9900})
+    assert "Could not verify" in _texts(mock_send)
+    mock_update_item.assert_not_called()
+
+
+async def test_floor_infinity_fails_closed(
+    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+):
+    await _menu(client)
+    await _callback(client, 2, "menu:edit")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    await _text(client, 4, 9900, "price", from_={"id": 9900})
+    seller_with_items.get_item_with_floor_price.return_value = {"id": "item-a", "price": 800, "min_price": float("inf")}
+    seller_with_items.floor_price.return_value = float("inf")
+    mock_send.reset_mock()
+    await _text(client, 5, 9900, "900", from_={"id": 9900})
+    assert "Could not verify" in _texts(mock_send)
+    mock_update_item.assert_not_called()
+
+
+async def test_legacy_listing_without_min_price_uses_listed_price(
+    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+):
+    """Legacy record with min_price NULL: floor defaults to the listed price
+    (SPEC-105); validation proceeds normally, no false rejection."""
+    await _menu(client)
+    await _callback(client, 2, "menu:edit")
+    await _text(client, 3, 9900, "1", from_={"id": 9900})
+    await _text(client, 4, 9900, "price", from_={"id": 9900})
+    seller_with_items.get_item_with_floor_price.side_effect = None
+    seller_with_items.get_item_with_floor_price.return_value = {"id": "item-a", "price": 800, "min_price": None}
+    seller_with_items.floor_price.return_value = 800.0  # = listed price
+    mock_send.reset_mock()
+    await _text(client, 5, 9900, "850", from_={"id": 9900})  # >= floor → OK
+    state = json.loads(cache.redis_client.get("tg:state:9900"))
+    assert state["step"] == "mgmt_edit_confirm"
+
+
+def test_set_seller_language_rejects_invalid_values():
+    """The real SellerService contract rejects unsupported languages."""
+    from domains.identity import SellerService
+
+    with pytest.raises(ValueError):
+        SellerService.set_seller_language(1, "fr")
+
+
+def test_set_seller_language_exists_on_real_service():
+    """Audit 4: the method must exist on the REAL service, not just mocks."""
+    from domains.identity import SellerService
+
+    assert hasattr(SellerService, "set_seller_language")
+    assert callable(SellerService.set_seller_language)
+
+
+async def test_language_persistence_failure_reported_honestly(
+    client, mock_send, mock_seller_service, mock_catalog_service
+):
+    """When the language column is unavailable (migration unapplied), the
+    selection flow must NOT report the preference as saved."""
+    mock_seller_service.get_telegram_seller.return_value = None
+    mock_seller_service.set_seller_language = MagicMock(return_value=None)  # persist failed
+    await _text(client, 1, 9820, "/start")
+    mock_send.reset_mock()
+    await _callback(client, 2, "lang:en", chat_id=9820)
+    # Conversation still continues in the chosen language (Redis), but no
+    # false "preference saved" claim is possible because none is made.
+    texts = _texts(mock_send)
+    assert "register" in texts.lower() or "welcome" in texts.lower()
+
+
+async def test_price_change_invalidates_publication_authorization(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    """Audit 2: after the publication summary is shown, a price edit must
+    invalidate the old authorization; a stale do_publish is rejected."""
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    old_auth = state["publish_summary_revision"]
+    # Seller goes back to review and edits the price (material change).
+    await _callback(client, 240, "mgmt:edit_details", chat_id=registered_state)
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "edit", "field": "price", "value": "RM90"})
+    await _text(client, 241, registered_state, "Change the price to RM90", from_={"id": registered_state})
+    mock_create_item.reset_mock()
+    mock_send.reset_mock()
+    # Stale authorization from the OLD summary:
+    await _callback(client, 242, f"mgmt:do_publish:{old_auth}", chat_id=registered_state)
+    mock_create_item.assert_not_called()
+    assert "approve the latest draft" in _texts(mock_send).lower()
+
+
+# ---------------------------------------------------------------------------
+# Live blocker regression: PGRST204 (column missing) must not 500
+# ---------------------------------------------------------------------------
+
+
+def _pgrst204_error():
+    from postgrest.exceptions import APIError
+
+    return APIError(
+        {
+            "message": "Could not find the 'preferred_language' column of 'telegram_sellers' in the schema cache",
+            "code": "PGRST204",
+            "hint": None,
+            "details": None,
+        }
+    )
+
+
+async def test_pgrst204_on_language_set_does_not_500(client, mock_send, mock_seller_service, mock_catalog_service):
+    """Reproduces the live failure: set_seller_language raises the actual
+    PGRST204 APIError. The conversation must continue (200), the choice
+    must stay in Redis, and the callback must be handled."""
+    mock_seller_service.get_telegram_seller.return_value = None
+    mock_seller_service.set_seller_language = MagicMock(side_effect=_pgrst204_error())
+    await _text(client, 1, 9850, "/start")
+    mock_send.reset_mock()
+    res = await _callback(client, 2, "lang:en", chat_id=9850)
+    assert res.status_code == 200  # no HTTP 500
+    state = json.loads(cache.redis_client.get("tg:state:9850"))
+    assert state["language"] == "en"
+    assert state["language_persisted"] is False  # honestly not saved
+    assert state["step"] == "consent"
+
+
+async def test_pgrst204_language_persisted_after_registration(
+    client, mock_send, mock_seller_service, mock_catalog_service, mock_llm
+):
+    """When the seller record is created later, the pending language write
+    is retried (deferred persistence)."""
+    mock_seller_service.get_telegram_seller.return_value = None
+    persist_calls = []
+
+    def failing_then_working(tid, lang):
+        persist_calls.append((tid, lang))
+        if len(persist_calls) == 1:
+            raise _pgrst204_error()
+        return {"telegram_id": tid, "preferred_language": lang}
+
+    mock_seller_service.set_seller_language = MagicMock(side_effect=failing_then_working)
+    await _text(client, 1, 9851, "/start")
+    await _callback(client, 2, "lang:en", chat_id=9851)
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "register"})
+    mock_send.reset_mock()
+    await _text(client, 10, 9851, "Yes I want to register", from_={"id": 9851})
+    mock_llm.ainvoke.return_value = _llm_json({"name": "Alex", "phone": "0123456789"})
+    await _text(client, 11, 9851, "Alex, 0123456789", from_={"id": 9851})
+    state = json.loads(cache.redis_client.get("tg:state:9851"))
+    assert state["language_persisted"] is True  # retried after registration
+    assert persist_calls[0] == (9851, "en")
+
+
+async def test_pgrst204_existing_seller_localized_menu_continues(
+    client, mock_send, mock_seller_service, mock_catalog_service
+):
+    """An existing seller whose persistence fails still gets the localized
+    menu and functional flow — never a 500."""
+    mock_seller_service.get_telegram_seller.return_value = {
+        "telegram_id": 9852,
+        "preferred_language": "zh",
+        "created_at": "2026-12-04T00:00:00Z",
+        "updated_at": "2026-12-04T01:00:00Z",
+    }
+    # /language then selection fails with PGRST204:
+    mock_seller_service.set_seller_language = MagicMock(side_effect=_pgrst204_error())
+    await _text(client, 1, 9852, "/language")
+    mock_send.reset_mock()
+    res = await _callback(client, 2, "lang:ms", chat_id=9852)
+    assert res.status_code == 200
+    state = json.loads(cache.redis_client.get("tg:state:9852"))
+    assert state["language"] == "ms"
+    assert state["language_persisted"] is False

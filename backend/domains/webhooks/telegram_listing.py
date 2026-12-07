@@ -19,6 +19,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import uuid
 from decimal import Decimal, InvalidOperation
 from typing import TypedDict
@@ -46,16 +47,32 @@ async def _send(chat_id: int, text: str, reply_markup: dict | None = None, parse
 
 
 async def _send_draft(chat_id: int, state: dict, intro: str) -> None:
-    """Send the review prompt and the three language drafts, and remember their
-    message ids so Regenerate Translation can edit them in place."""
+    """Send the review prompt and the drafts, and remember their message ids
+    so Regenerate Translation can edit them in place.
+
+    SPEC-086: the seller sees only their preferred language's draft; the
+    other two storefront translations are tracked internally. Their message
+    ids stay in `draft_msgs` (value "hidden") so `edit_message_text` can
+    still update them in place once generated — the chat shows one draft,
+    the storefront keeps three.
+    """
     draft = state["draft"]
     price = draft["en"].get("price_display")
+    language = state.get("language") or "en"
     ids: dict[str, int] = {}
     for lang in ("en", "zh", "ms"):
-        msg_id = await _send(chat_id, _draft_block(lang, draft[lang], state.get("market"), price))
+        if lang == language:
+            # Visible draft: the seller's own language.
+            msg_id = await _send(chat_id, _draft_block(lang, draft[lang], state.get("market"), price))
+        else:
+            # Storefront-only translation: not displayed in Telegram. A None
+            # entry keeps the slot for in-place editing when generated.
+            msg_id = None
         if msg_id:
             ids[lang] = msg_id
-    # The prompt and its buttons come last, right under the drafts they act on.
+        else:
+            ids[lang] = "hidden"
+    # The prompt and its buttons come last, right under the draft they act on.
     review_id = await _send(chat_id, intro, _review_keyboard(state))
     if review_id:
         ids["review"] = review_id
@@ -98,6 +115,293 @@ def _review_keyboard(state: dict) -> dict:
     if any(state.get("draft", {}).get(lang, {}).get("untranslated") for lang in ("zh", "ms")):
         rows.append([{"text": "Regenerate Translation", "callback_data": "flow:regen"}])
     return {"inline_keyboard": rows}
+
+
+# ---------------------------------------------------------------------------
+# SPEC-086: localized deterministic messages. Callback identifiers stay
+# language-independent; only labels are localized.
+# ---------------------------------------------------------------------------
+
+SUPPORTED_LANGUAGES = ("en", "zh", "ms")
+
+LOCALIZATION = {
+    "en": {
+        "welcome_register": "Welcome to GG Selling Ez! I am here to help you sell your unused pre-loved items! I saw you do not have an account with us, do you want to register an account? Reply 'Yes' to start registering your account!",
+        "contact_prompt": "Alright! Before we proceed, may I get your name and phone number in case the buyer needs to contact you for any after sales related service?",
+        "photos_prompt": "Good! I have everything that you need to start selling! So should we start with your first item? You can send me the images of the item that you want to sell, then I'll help you make a listing to our storefront! If there's anything you need to add on, you can just attach your message with the image!",
+        "got_photo": "Got photo {n}/4. Send more or tap Analyse when ready.",
+        "analyse_btn": "Analyse",
+        "searching": "Searching the item online…",
+        "no_photos": "Please send at least one photo of your item before analysing.",
+        "identify_fail": "Sorry, I couldn't analyse those photos. Please try again in a moment.",
+        "no_identify": "I couldn't identify the item clearly. Could you send a clearer photo or describe the product?",
+        "no_market": "I couldn't retrieve reliable market evidence, so no price estimate is attached. You can set the price yourself at the review step.",
+        "draft_intro": "Got it! It looks like you have a {name} for sale! This is the draft of your listing, could you check if there's anything missing or wrong before I post it?",
+        "approve": "Approve",
+        "cancel": "Cancel",
+        "regen": "Regenerate Translation",
+        "min_price_prompt": "What is the minimum price that you can allow the user negotiate to?",
+        "min_price_private": "The public listing price is visible to buyers; this minimum price stays private and is used by the negotiation workflow.",
+        "published": "Thanks for selling with us! Here's the URL to your listing: {url}!",
+        "view_listing": "View Listing",
+        "create_another": "Create Another Listing",
+        "no_listings": "You have no listings right now. Tap Create Listing to start selling!",
+        "your_listings": "Your listings:",
+        "you_now_have": "You now have {n} listing(s):",
+        "edit_which": "Which listing would you like to edit?",
+        "delete_which": "Which listing would you like to delete?",
+        "pick_number": "Please reply with a number from the list.",
+        "edit_field": "What would you like to change? Reply with one of: name, description, condition, price.",
+        "edit_value": "Please send the new value.",
+        "bad_price": "That price doesn't look valid. Please send a positive amount, e.g. RM850.",
+        "update_confirm": 'Update {item} — {field} to:\n"{value}"\n\nConfirm?',
+        "confirm": "Confirm",
+        "delete_confirm_msg": "Delete {item}? This cannot be undone.",
+        "delete_btn": "Delete",
+        "updated": "Updated {item} — {field} saved.",
+        "deleted": "Deleted {item}.",
+        "no_changes": "No changes made.",
+        "not_found": "That listing could not be found among your listings.",
+        "approve_latest": "Please review and approve the latest draft before publishing.",
+        "set_public_price": "The listing has no valid public price yet. Please set one at the review step.",
+        "min_price_invalid": "Your minimum price is invalid or above the listing price. Please enter it again.",
+        "publish_fail": "Publishing failed. Your draft is safe — tap Create Listing to retry, or send your minimum price again.",
+        "review_latest": "Please review and approve the drafts.",
+        "edit_what": "Please tell me if the draft looks good, what to change, or say cancel.",
+        "untranslated": "(Translation failed — this is the English text. Tap Regenerate to try again.)",
+        "lang_prompt_en": "Please select your preferred language.",
+        "lang_prompt_zh": "请选择您的语言。",
+        "lang_prompt_ms": "Sila pilih bahasa anda.",
+        "btn_english": "English",
+        "btn_zh": "中文",
+        "btn_ms": "Bahasa Melayu",
+        "lang_invalid": "Please choose one of the listed languages.",
+        "change_language": "Change Language",
+        "publish_contact": "If someone makes payment for your item, I will inform you here. The buyer will provide their shipping details in the storefront chat, and our team coordinates the courier process with you from there.",
+        "publish_summary": "Your listing is ready to publish!",
+        "summary_public_price": "Public listing price",
+        "summary_min_price": "Private minimum negotiation price",
+        "publish_note": "Your listing will become publicly available. Buyers will not see your private minimum price. Would you like to publish now?",
+        "publish_btn": "Publish Listing",
+        "edit_details_btn": "Edit Details",
+    },
+    "zh": {
+        "welcome_register": "欢迎来到 GG Selling Ez！我们可以帮您出售闲置物品！您还没有账号，要注册一个吗？回复“是”开始注册。",
+        "contact_prompt": "好的！在继续之前，请提供您的姓名和电话号码，方便买家售后服务联系您。",
+        "photos_prompt": "太好了！您已准备好开始出售！请发送您想出售物品的照片，我会帮您在商店创建列表！如有需要补充的信息，可以在图片中附上说明！",
+        "got_photo": "已收到照片 {n}/4。继续发送或点击“分析”。",
+        "analyse_btn": "分析",
+        "searching": "正在网上搜索该物品…",
+        "no_photos": "请先发送至少一张物品照片。",
+        "identify_fail": "抱歉，无法分析这些照片。请稍后再试。",
+        "no_identify": "无法清楚识别该物品。请发送更清晰的照片或描述该产品。",
+        "no_market": "未能获取可靠的市场数据，因此没有价格估值。您可以在确认步骤自行定价。",
+        "draft_intro": "收到！您要出售的是：{name}！这是您的列表草稿，发布前请检查是否有遗漏或错误。",
+        "approve": "批准",
+        "cancel": "取消",
+        "regen": "重新翻译",
+        "min_price_prompt": "您可以接受的最低协商价格是多少？",
+        "min_price_private": "公开列表价格对买家可见；此最低价格保密，仅用于议价流程。",
+        "published": "感谢出售！这是您的列表链接：{url}！",
+        "view_listing": "查看列表",
+        "create_another": "再发布一件",
+        "no_listings": "您目前没有列表。点击“创建列表”开始出售！",
+        "your_listings": "您的列表：",
+        "you_now_have": "您现在有 {n} 个列表：",
+        "edit_which": "您想编辑哪个列表？",
+        "delete_which": "您想删除哪个列表？",
+        "pick_number": "请回复列表中的编号。",
+        "edit_field": "您想修改哪一项？请回复：名称、描述、状态、价格。",
+        "edit_value": "请发送新的内容。",
+        "bad_price": "价格格式不正确。请发送正数金额，例如 RM850。",
+        "update_confirm": '更新 {item} — {field} 改为：\n"{value}"\n\n确认吗？',
+        "confirm": "确认",
+        "delete_confirm_msg": "删除 {item}？此操作无法撤销。",
+        "delete_btn": "删除",
+        "updated": "已更新 {item} — {field} 已保存。",
+        "deleted": "已删除 {item}。",
+        "no_changes": "未做任何更改。",
+        "not_found": "在您的列表中找不到该物品。",
+        "approve_latest": "请先查看并批准最新草稿再发布。",
+        "set_public_price": "列表还没有有效的公开价格。请在确认步骤设置。",
+        "min_price_invalid": "最低价格无效或高于列表价格。请重新输入。",
+        "publish_fail": "发布失败。您的草稿已保存——点击“创建列表”重试，或重新发送最低价格。",
+        "review_latest": "请查看并批准草稿。",
+        "edit_what": "请告诉我草稿是否满意、需要修改什么，或说“取消”。",
+        "untranslated": "（翻译失败——以下是英文内容。点击“重新翻译”重试。）",
+        "lang_prompt_en": "Please select your preferred language.",
+        "lang_prompt_zh": "请选择您的语言。",
+        "lang_prompt_ms": "Sila pilih bahasa anda.",
+        "btn_english": "English",
+        "btn_zh": "中文",
+        "btn_ms": "Bahasa Melayu",
+        "lang_invalid": "请选择列出的语言之一。",
+        "change_language": "更换语言",
+        "publish_contact": "如果有人付款购买您的物品，我会在这里通知您。买家将在商店聊天中提供收货信息，我们的团队会与您协调快递流程。",
+        "publish_summary": "您的列表已准备好发布！",
+        "summary_public_price": "公开列表价格",
+        "summary_min_price": "私人最低协商价格",
+        "publish_note": "您的列表将公开可见。买家不会看到您的私人最低价格。要现在发布吗？",
+        "publish_btn": "发布列表",
+        "edit_details_btn": "编辑信息",
+    },
+    "ms": {
+        "welcome_register": "Selamat datang ke GG Selling Ez! Kami sedia membantu anda menjual barang terpakai! Anda belum mempunyai akaun dengan kami, adakah anda mahu mendaftar? Balas 'Ya' untuk mula mendaftar.",
+        "contact_prompt": "Baik! Sebelum teruskan, boleh saya dapatkan nama dan nombor telefon anda untuk tujuan perkhidmatan selepas jualan oleh pembeli?",
+        "photos_prompt": "Bagus! Anda sudah sedia untuk mula menjual! Hantar gambar barang yang ingin dijual dan saya akan bantu buat iklan di kedai kami! Ada maklumat tambahan? Lampirkan bersama gambar!",
+        "got_photo": "Gambar {n}/4 diterima. Hantar lagi atau tekan Analisis.",
+        "analyse_btn": "Analisis",
+        "searching": "Mencari barangan dalam talian…",
+        "no_photos": "Sila hantar sekurang-kurangnya satu gambar barang anda sebelum analisis.",
+        "identify_fail": "Maaf, saya tidak dapat menganalisis gambar tersebut. Sila cuba lagi sebentar.",
+        "no_identify": "Saya tidak dapat mengenal pasti barang dengan jelas. Boleh hantar gambar yang lebih jelas atau huraikan produk tersebut?",
+        "no_market": "Bukti harga pasaran yang boleh dipercayai tidak diperolehi, jadi tiada anggaran harga dilampirkan. Anda boleh menetapkan harga sendiri di peringkat semakan.",
+        "draft_intro": "Baik! Nampaknya anda hendak menjual {name}! Ini draf iklan anda, sila semak sama ada ada maklumat yang kurang atau salah sebelum saya siarkan.",
+        "approve": "Luluskan",
+        "cancel": "Batal",
+        "regen": "Jana Semula Terjemahan",
+        "min_price_prompt": "Berapakah harga minimum yang anda benarkan pembeli runding?",
+        "min_price_private": "Harga senarai awam kelihatan kepada pembeli; harga minimum ini adalah sulit dan digunakan untuk proses rundingan.",
+        "published": "Terima kasih kerana menjual bersama kami! Ini pautan iklan anda: {url}!",
+        "view_listing": "Lihat Iklan",
+        "create_another": "Jual Barang Lain",
+        "no_listings": "Anda tiada senarai buat masa ini. Tekan Cipta Senarai untuk mula menjual!",
+        "your_listings": "Senarai anda:",
+        "you_now_have": "Anda kini mempunyai {n} senarai:",
+        "edit_which": "Senarai mana yang ingin anda edit?",
+        "delete_which": "Senarai mana yang ingin anda padam?",
+        "pick_number": "Sila balas dengan nombor dari senarai.",
+        "edit_field": "Apakah yang ingin anda ubah? Balas salah satu: nama, penerangan, keadaan, harga.",
+        "edit_value": "Sila hantar nilai baharu.",
+        "bad_price": "Harga itu tidak kelihatan sah. Sila hantar jumlah positif, cth. RM850.",
+        "update_confirm": 'Kemas kini {item} — {field} kepada:\n"{value}"\n\nSahkan?',
+        "confirm": "Sahkan",
+        "delete_confirm_msg": "Padam {item}? Tindakan ini tidak boleh dibatalkan.",
+        "delete_btn": "Padam",
+        "updated": "Dikemas kini {item} — {field} disimpan.",
+        "deleted": " Dipadam {item}.",
+        "no_changes": "Tiada perubahan dibuat.",
+        "not_found": "Senarai itu tidak dijumpai dalam senarai anda.",
+        "approve_latest": "Sila semak dan luluskan draf terkini sebelum siaran.",
+        "set_public_price": "Senarai belum ada harga awam yang sah. Sila tetapkan di peringkat semakan.",
+        "min_price_invalid": "Harga minimum anda tidak sah atau melebihi harga senarai. Sila masukkan semula.",
+        "publish_fail": "Penerbitan gagal. Draf anda selamat — tekan Cipta Senarai untuk cuba lagi, atau hantar harga minimum anda semula.",
+        "review_latest": "Sila semak dan luluskan draf.",
+        "edit_what": "Sila beritahu sama ada draf berpuas hati, apa yang perlu diubah, atau kata batal.",
+        "untranslated": "(Terjemahan gagal — ini teks Bahasa Inggeris. Tekan Jana Semula untuk cuba lagi.)",
+        "lang_prompt_en": "Please select your preferred language.",
+        "lang_prompt_zh": "请选择您的语言。",
+        "lang_prompt_ms": "Sila pilih bahasa anda.",
+        "btn_english": "English",
+        "btn_zh": "中文",
+        "btn_ms": "Bahasa Melayu",
+        "lang_invalid": "Sila pilih salah satu bahasa yang tersenarai.",
+        "change_language": "Tukar Bahasa",
+        "publish_contact": "Jika seseorang membuat bayaran untuk barang anda, saya akan maklumkan di sini. Pembeli akan berikan maklumat penghantaran dalam chat kedai, dan pasukan kami akan coordinasi proses kurier dengan anda.",
+        "publish_summary": "Senarai anda sedia untuk diterbitkan!",
+        "summary_public_price": "Harga senarai awam",
+        "summary_min_price": "Harga minimum rundingan sulit",
+        "publish_note": "Senarai anda akan menjadi awam. Pembeli tidak akan melihat harga minimum sulit anda. Mahu terbitkan sekarang?",
+        "publish_btn": "Terbitkan Senarai",
+        "edit_details_btn": "Edit Maklumat",
+    },
+}
+
+
+def _t(language: str, key: str, **fmt) -> str:
+    """Localized deterministic message. Falls back to English, then the key."""
+    entry = LOCALIZATION.get(language) or LOCALIZATION["en"]
+    text = entry.get(key) or LOCALIZATION["en"].get(key, key)
+    return text.format(**fmt) if fmt else text
+
+
+def _language_keyboard() -> dict:
+    return {
+        "inline_keyboard": [
+            [
+                {"text": LOCALIZATION["en"]["btn_english"], "callback_data": "lang:en"},
+                {"text": LOCALIZATION["en"]["btn_zh"], "callback_data": "lang:zh"},
+                {"text": LOCALIZATION["en"]["btn_ms"], "callback_data": "lang:ms"},
+            ]
+        ]
+    }
+
+
+def _language_prompt_text() -> str:
+    loc = LOCALIZATION["en"]
+    return f"Welcome to GG Selling Ez!\n\n{loc['lang_prompt_en']}\n{loc['lang_prompt_zh']}\n{loc['lang_prompt_ms']}"
+
+
+async def _persist_language_if_pending(seller_service, telegram_id: int, state: dict) -> None:
+    """Retry a language write that failed earlier (e.g. PGRST204 because the
+    preferred_language migration was unapplied). Called after registration
+    creates the seller row, when the DB can support the column."""
+    if state.get("language_persisted") is not False:
+        return
+    if not state.get("language"):
+        return
+    try:
+        seller_service.set_seller_language(telegram_id, state["language"])
+        state["language_persisted"] = True
+        logger.info("Deferred language persistence succeeded for %s", telegram_id)
+    except Exception as e:
+        logger.warning("Deferred language persistence still failing for %s: %s", telegram_id, e)
+
+
+def _seller_language(seller_service, telegram_id: int, state: dict | None = None) -> str:
+    """Resolve the conversation language: the in-state choice, else the
+    seller's saved DB preference, else English until selection."""
+    if state and state.get("language") in SUPPORTED_LANGUAGES:
+        return state["language"]
+    try:
+        seller = seller_service.get_telegram_seller(telegram_id) or {}
+        pref = seller.get("preferred_language")
+        if pref in SUPPORTED_LANGUAGES:
+            return pref
+    except Exception:
+        logger.debug("Language lookup failed for %s", telegram_id)
+    return "en"
+
+
+async def _handle_language_callback(chat_id: int, telegram_id: int, state: dict, code: str) -> bool:
+    """lang:* callback: persist the choice and continue in that language.
+    Preserves any in-flight draft/progress; invalidates stale approvals."""
+    if code not in SUPPORTED_LANGUAGES:
+        await _send(chat_id, _t("en", "lang_invalid"), _language_keyboard())
+        return True
+    seller_service, _ = _services()
+    state["language"] = code
+    state["language_persisted"] = False
+    try:
+        seller_service.set_seller_language(telegram_id, code)
+        state["language_persisted"] = True
+    except Exception as e:
+        # PGRST204 (column not in schema cache / migration unapplied) or any
+        # other persistence failure: continue in Redis state, never 500.
+        # The preference is retried when the seller record is created/updated
+        # (see _persist_language_if_pending) — no false "saved" claim.
+        logger.warning("Language persistence unavailable for %s: %s", telegram_id, e)
+    # Language switch invalidates a prior approval of the current draft —
+    # checked against the PRE-SWITCH step (the step is lang_select now).
+    effective_step = state.get("step_before_lang") or state.get("step")
+    if effective_step == "review" and state.get("approved_revision") == state.get("revision"):
+        state["revision"] = (state.get("revision") or 0) + 1
+        state["approved_revision"] = None
+    # Restore the pre-switch step: /language from mid-draft continues that
+    # draft in the new language; new sellers go to registration consent.
+    prior = state.pop("step_before_lang", None)
+    if prior in (None, "menu", "language", "lang_select"):
+        # No in-flight flow to restore: go to registration consent.
+        state["step"] = "consent"
+        await set_state(chat_id, state)
+        await _send(chat_id, _t(code, "welcome_register"))
+        return True
+    # Mid-flow switch: restore the pre-switch step; the conversation
+    # continues in the new language with progress intact.
+    state["step"] = prior
+    await set_state(chat_id, state)
+    await _send(chat_id, _t(code, "review_latest"))
+    return True
 
 
 class ListingState(TypedDict, total=False):
@@ -299,7 +603,17 @@ async def persist_seller_node(state: ListingState) -> dict:
     telegram_id = state["telegram_id"]
     seller_service.upsert_telegram_seller(telegram_id, username=state.get("username"), display_name=state["name"])
     seller_service.update_seller_contact(telegram_id, phone=state["phone"])
-    return {"step": "photos", "reply": _PHOTOS_PROMPT, "photos": [], "captions": []}
+    # SPEC-086: the seller row now exists — retry any language write that
+    # failed earlier (e.g. PGRST204 while the migration was unapplied).
+    await _persist_language_if_pending(seller_service, telegram_id, state)
+    return {
+        "step": "photos",
+        "reply": _t(state.get("language") or "en", "photos_prompt"),
+        "photos": [],
+        "captions": [],
+        "language": state.get("language"),
+        "language_persisted": state.get("language_persisted"),
+    }
 
 
 async def persist_failed_node(state: ListingState) -> dict:
@@ -375,6 +689,10 @@ async def run_listing_step(chat_id: int, telegram_id: int, state: dict, text: st
         "pending_text": text,
     }
 
+    if entry == "consent":
+        # SPEC-086: the seller's language is already chosen by the time the
+        # consent step runs (selection happens on /start). Localized reply.
+        pass
     if entry == "consent":
         result = await listing_graph.ainvoke(graph_state)
         patch = {k: v for k, v in result.items() if k in ("step", "name", "phone", "photos", "captions")}
@@ -741,6 +1059,7 @@ async def _publish_locked(chat_id: int, state: dict, key: str, op: str, catalog_
         )
         if state.get("phone"):
             seller_service.update_seller_contact(telegram_id, phone=state["phone"])
+        await _persist_language_if_pending(seller_service, telegram_id, state)
     approved = state.get("approved_revision")
     if approved != state.get("revision"):
         state["step"] = "review"
@@ -851,11 +1170,13 @@ async def _publish_locked(chat_id: int, state: dict, key: str, op: str, catalog_
             # path and cannot create a second listing either way.
             logger.exception("Publication failed for chat %s", chat_id)
             redis_client.delete(key)
-            state["step"] = "min_price"
+            # The publication summary remains valid (Part 5.4): the retry of
+            # an unchanged authorized operation needs no re-approval.
+            state["step"] = "publish_confirm"
             await set_state(chat_id, state)
             await _send(
                 chat_id,
-                "Publishing failed. Your draft is safe — tap Create Listing to retry, or send your minimum price again.",
+                _t(_seller_language(seller_service, telegram_id, state), "publish_fail"),
             )
             return
 
@@ -1137,6 +1458,7 @@ async def _apply_edit(chat_id: int, state: dict, field: str, value) -> None:
 
 
 async def _handle_min_price_text(chat_id: int, telegram_id: int, state: dict, text: str) -> None:
+    lang = _seller_language(_services()[0], telegram_id, state)
     price = _parse_price(text)
     if price is None:
         await _send(chat_id, "That doesn't look like a valid price. Please enter a positive amount, e.g. RM800.")
@@ -1149,10 +1471,65 @@ async def _handle_min_price_text(chat_id: int, telegram_id: int, state: dict, te
         )
         return
     state["min_price"] = f"{price:.2f}"  # canonical 2-dp money string
+    # Part 5.3: final publication summary — the explicit authorization gate.
+    # Changing only the minimum price never regenerates the description.
+    state["step"] = "publish_confirm"
+    state["publish_summary_revision"] = state.get("revision")  # binds approval to content
     await set_state(chat_id, state)
-    # Only the seller sees this chat, so naming the private minimum is safe.
-    await _send(chat_id, f"Minimum price set to {_fmt_money(price)}. Buyers never see it. Publishing your listing…")
-    await _publish_listing(chat_id, state)
+    lang = state.get("language") or "en"
+    canonical = state["draft"]["en"]
+    # Terry's minimum-price acknowledgement (fd9ac30) merged with the
+    # SPEC-086 final publication summary: the acknowledgement names the
+    # private minimum (safe — only the seller sees this chat), and the
+    # explicit Publish Listing authorization (revision-bound) gates the
+    # actual publication.
+    ack = (
+        f"Minimum price set to {_fmt_money(price)}. Buyers never see it.\n\n"
+        f"{_t(lang, 'publish_summary')}\n\n"
+        f"Product: {canonical.get('name', '')}\n\n"
+        f"{_t(lang, 'summary_public_price')}: {_fmt_money(canonical.get('price_display'))}\n"
+        f"{_t(lang, 'summary_min_price')}: {_fmt_money(state['min_price'])}\n\n"
+        f"{_t(lang, 'publish_note')}"
+    )
+    await _send(
+        chat_id,
+        ack,
+        {
+            "inline_keyboard": [
+                [
+                    {"text": _t(lang, "publish_btn"), "callback_data": f"mgmt:do_publish:{state.get('revision')}"},
+                    {"text": _t(lang, "edit_details_btn"), "callback_data": "mgmt:edit_details"},
+                    {"text": _t(lang, "cancel"), "callback_data": "flow:cancel"},
+                ]
+            ]
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Part 5.3/8: explicit publication authorization bound to the summary
+# revision. Only the current summary's button publishes; stale ones are
+# rejected. Edit Details returns to review with draft/photos intact.
+# ---------------------------------------------------------------------------
+
+
+async def _handle_publish_authorization(chat_id: int, telegram_id: int, state: dict, data: str) -> bool:
+    if data == "mgmt:edit_details":
+        state["step"] = "review"
+        await set_state(chat_id, state)
+        await _send(chat_id, _t(state.get("language") or "en", "edit_what"))
+        return True
+    if data.startswith("mgmt:do_publish:"):
+        try:
+            authorized_revision = int(data.rsplit(":", 1)[1])
+        except ValueError:
+            return True
+        if authorized_revision != state.get("publish_summary_revision"):
+            await _send(chat_id, _t(state.get("language") or "en", "approve_latest"))
+            return True
+        await _publish_listing(chat_id, state)
+        return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -1219,7 +1596,16 @@ async def handle_menu_edit(chat_id: int, telegram_id: int, state: dict) -> None:
     if not items:
         return
     state["step"] = "mgmt_edit_pick"
-    state["mgmt_items"] = [{"id": it["id"], "name": it.get("name", "")} for it in items]
+    state["mgmt_items"] = [
+        {
+            "id": it["id"],
+            "name": it.get("name", ""),
+            "description": it.get("description"),
+            "condition": it.get("condition"),
+            "price": it.get("price"),
+        }
+        for it in items
+    ]
     await set_state(chat_id, state)
 
 
@@ -1228,7 +1614,16 @@ async def handle_menu_delete(chat_id: int, telegram_id: int, state: dict) -> Non
     if not items:
         return
     state["step"] = "mgmt_delete_pick"
-    state["mgmt_items"] = [{"id": it["id"], "name": it.get("name", "")} for it in items]
+    state["mgmt_items"] = [
+        {
+            "id": it["id"],
+            "name": it.get("name", ""),
+            "description": it.get("description"),
+            "condition": it.get("condition"),
+            "price": it.get("price"),
+        }
+        for it in items
+    ]
     await set_state(chat_id, state)
 
 
@@ -1252,6 +1647,13 @@ async def _mgmt_edit_text_turn(chat_id: int, telegram_id: int, state: dict, text
             await _send(chat_id, "Please reply with one of: name, description, condition, price.")
             return
         state["mgmt_field"] = _MGMT_FIELDS[field]
+        # Current value from the seller-scoped picker snapshot (public
+        # fields only — never min_price).
+        picked = next(
+            (it for it in state.get("mgmt_items", []) if it.get("id") == state.get("mgmt_item_id")),
+            {},
+        )
+        state["mgmt_current_value"] = picked.get(_MGMT_FIELDS[field])
         state["step"] = "mgmt_edit_value"
         await set_state(chat_id, state)
         await _send(chat_id, "Please send the new value.")
@@ -1264,6 +1666,46 @@ async def _mgmt_edit_text_turn(chat_id: int, telegram_id: int, state: dict, text
             if price is None:
                 await _send(chat_id, "That price doesn't look valid. Please send a positive amount, e.g. RM850.")
                 return
+            # Pricing invariant 0 < min <= public: the proposed public price
+            # may not fall below the listing's ACTUAL private minimum.
+            # FAIL-CLOSED: if the floor cannot be retrieved or validated
+            # (database error, malformed row, NaN/Infinity), the update is
+            # REJECTED with an honest message — validation is never skipped.
+            floor_msg = (
+                "Could not verify this listing\u2019s private minimum price right now. Please try again in a moment."
+            )
+            actual_floor = None
+            try:
+                current = catalog_service.get_item_with_floor_price(state["mgmt_item_id"])
+                if not current:
+                    raise ValueError("listing not found for floor validation")
+                raw_floor = catalog_service.floor_price(current)
+                if raw_floor is None or (isinstance(raw_floor, float) and not math.isfinite(raw_floor)):
+                    raise ValueError(f"invalid floor value: {raw_floor!r}")
+                actual_floor = Decimal(str(raw_floor))
+                if not actual_floor.is_finite():
+                    raise ValueError(f"non-finite floor: {raw_floor!r}")
+            except (InvalidOperation, TypeError, ValueError) as e:
+                # Malformed/NaN/Infinity/missing: fail closed.
+                logger.error("Floor validation failed for %s: %s", state["mgmt_item_id"], e)
+                await _send(chat_id, floor_msg)
+                return
+            except Exception:
+                # Database failure: fail closed.
+                logger.exception("Floor read failed for %s", state["mgmt_item_id"])
+                await _send(chat_id, floor_msg)
+                return
+            # Legacy records (min_price NULL) default the floor to the listed
+            # price via CatalogService.floor_price — validation proceeds; real
+            # failures never reach here.
+            if price < actual_floor:
+                await _send(
+                    chat_id,
+                    f"That price is below your private minimum negotiation price "
+                    f"({_fmt_money(actual_floor)}), which buyers never see. "
+                    "Please enter a higher public price.",
+                )
+                return
             value = str(price)
         elif field == "name" and not value:
             await _send(chat_id, "The name cannot be empty. Please send the new name.")
@@ -1271,9 +1713,14 @@ async def _mgmt_edit_text_turn(chat_id: int, telegram_id: int, state: dict, text
         state["mgmt_value"] = value[:2000]
         state["step"] = "mgmt_edit_confirm"
         await set_state(chat_id, state)
+        current_value = state.get("mgmt_current_value")
+        prefix = "" if current_value is None else f"Current: {current_value}\n"
         await _send(
             chat_id,
-            f'Update {state.get("mgmt_item_name")} — {field} to:\n"{state["mgmt_value"]}"\n\nConfirm?',
+            f"Update {state.get('mgmt_item_name')} — {field}:\n"
+            f"{prefix}"
+            f"New: {state['mgmt_value']}\n\n"
+            "Confirming will update the public storefront.\n\nConfirm?",
             {
                 "inline_keyboard": [
                     [
@@ -1415,6 +1862,8 @@ async def handle_management_callback(chat_id: int, telegram_id: int, state: dict
     if data == "mgmt:confirm_ship":
         await _mgmt_confirm_ship(chat_id, telegram_id, state)
         return True
+    if data == "mgmt:edit_details" or data.startswith("mgmt:do_publish:"):
+        return await _handle_publish_authorization(chat_id, telegram_id, state, data)
     if data == "mgmt:back_to_menu":
         await _mgmt_back_to_menu(chat_id, telegram_id)
         return True
@@ -1609,6 +2058,14 @@ async def _refresh_translations(chat_id: int, state: dict) -> None:
             raise LookupError("draft messages unknown")
         for lang in ("zh", "ms"):
             block = _draft_block(lang, state["draft"][lang], state.get("market"), price)
+            if ids.get(lang) == "hidden":
+                # SPEC-086: the storefront-only translation was never shown.
+                # Send it once now (the seller taps Regenerate explicitly),
+                # then track the id for future in-place edits.
+                new_id = await _send(chat_id, block)
+                if new_id:
+                    ids[lang] = new_id
+                continue
             await edit_message_text(chat_id, ids[lang], block)
         failed = any(state["draft"][lang].get("untranslated") for lang in ("zh", "ms"))
         note = (
@@ -1626,6 +2083,8 @@ async def _refresh_translations(chat_id: int, state: dict) -> None:
 
 async def handle_callback(chat_id: int, telegram_id: int, state: dict, data: str) -> bool:
     """Callback buttons for the listing flow. Returns True when handled."""
+    if data.startswith("lang:"):
+        return await _handle_language_callback(chat_id, telegram_id, state, data.split(":", 1)[1])
     if data == "flow:analyse":
         await start_analysis(chat_id, state)
         return True
