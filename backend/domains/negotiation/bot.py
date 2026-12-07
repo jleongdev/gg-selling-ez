@@ -302,6 +302,11 @@ LANGUAGE_DIRECTIVES = {
         "You MUST respond in natural, friendly Malaysian English / Manglish."
     ),
 }
+_LANGUAGE_STEADY = (
+    "\nWrite the WHOLE reply in this language. Do not switch because of a name, an address, "
+    "a product name or a single word in another language."
+)
+LANGUAGE_DIRECTIVES = {code: text + _LANGUAGE_STEADY for code, text in LANGUAGE_DIRECTIVES.items()}
 
 
 def _truncate_tool_result(text) -> str:
@@ -412,7 +417,9 @@ def _build_messages(
 
     target_lang = conversation_language(message, history_data, language or get_user_language())
     lang_directive = LANGUAGE_DIRECTIVES.get(target_lang, LANGUAGE_DIRECTIVES["en"])
-    should_inject_lang = (language is not None) or (target_lang in ("ms", "zh"))
+    # Always state the language, English included: without a directive the
+    # model drifted to whatever language its last reply used (SPEC-091).
+    should_inject_lang = True
 
     # Build input message with item context
     input_message = message

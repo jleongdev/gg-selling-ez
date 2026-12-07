@@ -18,6 +18,7 @@ No real Gemini/Supabase/network call is ever made.
 """
 
 import json
+import re
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -56,6 +57,12 @@ class FakeAgent:
         self.astream_calls.append((payload, stream_mode))
         for item in self.stream_chunks:
             yield item
+
+
+def _no_lang(text: str) -> str:
+    """SPEC-091: every turn carries a language directive; compare without it."""
+    text = re.sub(r"SYSTEM LANGUAGE DIRECTIVE:\n(?:.*\n)*?.*another language\.\n\n?", "", text)
+    return text[len("Buyer: ") :] if text.startswith("Buyer: ") else text
 
 
 @pytest.fixture
@@ -178,7 +185,7 @@ def test_build_messages_no_history_no_item_no_files_single_content(fake_memory):
 
     assert len(messages) == 1
     assert isinstance(messages[0], HumanMessage)
-    assert messages[0].content == "hello there"
+    assert _no_lang(messages[0].content) == "hello there"
 
 
 def test_build_messages_reconstructs_history_then_appends_new_turn(fake_memory):
@@ -192,7 +199,7 @@ def test_build_messages_reconstructs_history_then_appends_new_turn(fake_memory):
     assert len(messages) == 3
     assert isinstance(messages[0], HumanMessage) and messages[0].content == "hi"
     assert isinstance(messages[1], AIMessage) and messages[1].content == "hello!"
-    assert isinstance(messages[2], HumanMessage) and messages[2].content == "how much?"
+    assert isinstance(messages[2], HumanMessage) and _no_lang(messages[2].content) == "how much?"
     from domains.negotiation.config import AGENT_HISTORY_TURNS
 
     # SPEC-087: the agent asks for each turn's tool trace too, so the replayed
@@ -267,7 +274,7 @@ def test_build_messages_with_item_id_not_found_uses_plain_buyer_prefix(fake_memo
     messages = bot._build_messages("user-1", "hello?", item_id="missing-item")
 
     assert len(messages) == 1
-    assert messages[0].content == "Buyer: hello?"
+    assert _no_lang(messages[0].content) == "hello?"
 
 
 def test_build_messages_bad_image_path_json_is_caught_and_logged(fake_memory, monkeypatch):
@@ -282,7 +289,7 @@ def test_build_messages_bad_image_path_json_is_caught_and_logged(fake_memory, mo
     messages = bot._build_messages("user-1", "hi", item_id="item-1")
 
     # Falls back to text-only content since item_images stayed empty.
-    assert messages[0].content == (
+    assert re.sub(r"SYSTEM LANGUAGE DIRECTIVE:\n(?:.*\n)*?.*another language\.\n", "", messages[0].content) == (
         'SYSTEM: Context Item ID: item-1\nItem Name: "Chair"\nListed Price: RM20\n\nBuyer: hi'
     )
     assert "Failed to parse item images" in logged["msg"]
@@ -308,7 +315,7 @@ def test_build_messages_with_image_file_attaches_data_uri(fake_memory):
 
     content = messages[0].content
     assert isinstance(content, list)
-    assert content[0] == {"type": "text", "text": "here's a pic"}
+    assert _no_lang(content[0]["text"]) == "here's a pic"
     assert content[1] == {
         "type": "image_url",
         "image_url": {"url": "data:image/png;base64,QUJD"},
@@ -321,14 +328,14 @@ def test_build_messages_with_non_image_file_appends_attachment_note(fake_memory)
     messages = bot._build_messages("user-1", "see attached", files=files)
 
     content = messages[0].content
-    assert content[0] == {"type": "text", "text": "see attached"}
+    assert _no_lang(content[0]["text"]) == "see attached"
     assert content[1] == {"type": "text", "text": "\n[Attached: invoice.pdf]"}
 
 
 def test_build_messages_with_empty_files_list_is_treated_as_no_files(fake_memory):
     messages = bot._build_messages("user-1", "hi", files=[])
 
-    assert messages[0].content == "hi"
+    assert _no_lang(messages[0].content) == "hi"
 
 
 # ---------------------------------------------------------------------------
@@ -345,7 +352,7 @@ async def test_chat_returns_extracted_text_and_persists_messages(fake_memory, mo
     assert result == "Sure, RM50 works!"
     fake_memory.add_message.assert_any_call("user-1", "human", "can you do RM50?", None, source="human")
     fake_memory.add_message.assert_any_call("user-1", "ai", "Sure, RM50 works!", None, "ai", [])
-    assert fake_agent.ainvoke_calls[0]["messages"][-1].content == "can you do RM50?"
+    assert _no_lang(fake_agent.ainvoke_calls[0]["messages"][-1].content) == "can you do RM50?"
 
 
 async def test_chat_extracts_text_from_list_of_content_blocks(fake_memory, monkeypatch):
@@ -583,7 +590,7 @@ async def test_chat_stream_calls_astream_with_messages_and_messages_mode(fake_me
     assert len(fake_agent.astream_calls) == 1
     payload, stream_mode = fake_agent.astream_calls[0]
     assert stream_mode == "messages"
-    assert payload["messages"][-1].content == "hello"
+    assert _no_lang(payload["messages"][-1].content) == "hello"
 
 
 async def test_chat_stream_persists_empty_string_when_nothing_collected(fake_memory, monkeypatch):
