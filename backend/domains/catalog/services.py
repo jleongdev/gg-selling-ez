@@ -247,6 +247,24 @@ class CatalogService:
         return None
 
     @staticmethod
+    def get_sellers_for_items(item_ids: list[str], supabase_client: Any = None) -> dict[str, int | None]:
+        """Map item id -> seller_telegram_id for many items in one query.
+
+        Legacy admin items have no seller, so they map to None. Callers that need
+        seller identity for a whole order list use this instead of a per-item lookup.
+        """
+        ids = [item_id for item_id in item_ids if item_id]
+        if not ids:
+            return {}
+        client = supabase_client or admin_supabase
+        try:
+            res = client.table("items").select("id, seller_telegram_id").in_("id", ids).execute()
+            return {row["id"]: row.get("seller_telegram_id") for row in res.data or []}
+        except Exception as e:
+            logger.debug(f"Failed to batch lookup seller_telegram_id for items: {e}")
+            return {}
+
+    @staticmethod
     def create_item_for_seller(
         seller_telegram_id: int,
         payload: dict[str, Any],

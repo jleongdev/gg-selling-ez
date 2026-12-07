@@ -74,6 +74,9 @@ export function OrderTable() {
         order.item_name,
         order.buyer_email,
         order.buyer_id,
+        order.seller_display_name,
+        order.seller_username,
+        order.seller_telegram_id,
         order.stripe_payment_id,
         order.recipient_name,
         order.phone,
@@ -99,7 +102,7 @@ export function OrderTable() {
             />
             <input
               className="input-base pl-8"
-              placeholder="Search item, buyer, tracking…"
+              placeholder="Search item, buyer, seller, tracking…"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -139,6 +142,7 @@ export function OrderTable() {
         columns={[
           { label: "Order" },
           { label: "Buyer" },
+          { label: "Seller" },
           { label: "Amount", align: "right" },
           { label: "Status" },
           { label: "Payout" },
@@ -156,6 +160,14 @@ export function OrderTable() {
         {filtered.map((order) => {
           const isOpen = Boolean(expanded[order.id]);
           const tracking = safeTrackingUrl(order.tracking_url);
+          const sellerHandle = order.seller_username ? `@${order.seller_username}` : null;
+          const sellerPrimary = order.seller_display_name || sellerHandle || "—";
+          const sellerSecondary =
+            order.seller_display_name && sellerHandle
+              ? sellerHandle
+              : order.seller_telegram_id != null
+                ? `ID ${order.seller_telegram_id}`
+                : null;
           return (
             <Fragment key={order.id}>
               <tr>
@@ -172,6 +184,21 @@ export function OrderTable() {
                   {order.buyer_id && (
                     <p className="font-mono text-[0.7rem] text-mocha" title={order.buyer_id}>
                       {shortId(order.buyer_id)}
+                    </p>
+                  )}
+                </td>
+                <td>
+                  <p className="max-w-[14rem] truncate text-ink">{sellerPrimary}</p>
+                  {sellerSecondary && (
+                    <p
+                      className="text-[0.7rem] text-mocha"
+                      title={
+                        order.seller_telegram_id != null
+                          ? `Telegram ID ${order.seller_telegram_id}`
+                          : undefined
+                      }
+                    >
+                      {sellerSecondary}
                     </p>
                   )}
                 </td>
@@ -226,7 +253,7 @@ export function OrderTable() {
 
               {isOpen && (
                 <tr className="bg-sand/25">
-                  <td colSpan={8}>
+                  <td colSpan={9}>
                     <dl className="grid gap-4 px-1 py-2 sm:grid-cols-2 lg:grid-cols-4">
                       <Detail label="Recipient">{order.recipient_name}</Detail>
                       <Detail label="Phone">{order.phone}</Detail>
@@ -235,6 +262,21 @@ export function OrderTable() {
                       </Detail>
                       <Detail label="Notes">
                         <span className="whitespace-pre-wrap">{order.notes}</span>
+                      </Detail>
+                      <Detail label="Seller">
+                        {order.seller_display_name || sellerHandle ? (
+                          <>
+                            <span>{order.seller_display_name || sellerHandle}</span>
+                            {order.seller_display_name && sellerHandle && (
+                              <span className="ml-1 text-coffee">{sellerHandle}</span>
+                            )}
+                            {order.seller_telegram_id != null && (
+                              <span className="ml-1 font-mono text-xs text-mocha">
+                                (ID {order.seller_telegram_id})
+                              </span>
+                            )}
+                          </>
+                        ) : null}
                       </Detail>
                       <Detail label="Stripe payment">
                         {order.stripe_payment_id ? (
