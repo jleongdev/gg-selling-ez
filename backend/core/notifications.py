@@ -17,6 +17,7 @@ in-process delivery, which is exactly correct for a single process.
 import asyncio
 import contextlib
 import json
+import os
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
@@ -308,6 +309,10 @@ notification_broker = NotificationBroker()
 
 # Below Cloudflare's 100s idle timeout with room to spare (ADR-0025).
 SSE_PING_SECONDS = 15.0
+# Vercel ends a function at 300 s (maxDuration) and logs a timeout error. The
+# stream closes itself first; EventSource reconnects on its own after `retry`.
+SSE_MAX_SECONDS = int(os.getenv("SSE_MAX_SECONDS", "270"))
+SSE_RETRY_MS = 1000
 
 
 def sse_stream(user_id: str, request) -> "StreamingResponse":
@@ -325,10 +330,14 @@ def sse_stream(user_id: str, request) -> "StreamingResponse":
         # Redis channel) whenever the response body is never iterated — a client
         # that vanishes between the handshake and the first chunk.
         queue = await notification_broker.subscribe(user_id)
+        deadline = asyncio.get_running_loop().time() + SSE_MAX_SECONDS
         try:
-            yield ": connected\n\n"
+            yield f"retry: {SSE_RETRY_MS}\n: connected\n\n"
             while True:
                 if await request.is_disconnected():
+                    break
+                if asyncio.get_running_loop().time() >= deadline:
+                    # Close before the platform kills us; the client reconnects.
                     break
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=SSE_PING_SECONDS)

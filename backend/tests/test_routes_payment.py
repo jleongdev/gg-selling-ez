@@ -956,3 +956,17 @@ async def test_confirm_payment_item_id_does_not_fall_back_to_query_param(client,
 
     assert response.status_code == 400
     fulfill_mock.assert_not_called()
+
+
+async def test_checkout_is_limited_per_buyer(client, auth_user, patch_supabase, fake_supabase, monkeypatch):
+    """SPEC-090: each call opens a Stripe session, so one buyer gets a few, not a flood."""
+    auth_user("buyer-limited")
+    fake_supabase.table.return_value.select.return_value.eq.return_value.is_.return_value.execute.return_value = (
+        make_supabase_result([])
+    )
+    patch_supabase("domains.billing.routes", admin=fake_supabase)
+    monkeypatch.setattr(routes_payment, "CHECKOUT_USER_MAX", 2)
+
+    statuses = [(await client.post("/payment/checkout", json={"item_id": "x"})).status_code for _ in range(3)]
+
+    assert statuses == [404, 404, 429]

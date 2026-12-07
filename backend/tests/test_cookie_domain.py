@@ -19,3 +19,19 @@ from core.env import _shared_cookie_domain
 )
 def test_shared_cookie_domain(frontend, api, expected):
     assert _shared_cookie_domain(frontend, api) == expected
+
+
+@pytest.mark.parametrize(
+    ("frontend", "expected"),
+    [
+        ("https://www.gg-selling-ez.app/", "gg-selling-ez <noreply@gg-selling-ez.app>"),
+        ("https://gg-selling-ez.app", "gg-selling-ez <noreply@gg-selling-ez.app>"),
+        ("http://localhost:3000", None),
+        ("http://127.0.0.1:3000", None),
+        (None, None),
+    ],
+)
+def test_default_sender_comes_from_the_storefront_domain(frontend, expected):
+    from core.env import _default_sender
+
+    assert _default_sender(frontend) == expected

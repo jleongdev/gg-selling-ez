@@ -6,16 +6,33 @@ from core.cache import check_rate_limit, get_rate_limit_retry_after
 # per-user `check_rate_limit` calls. The slowapi `Limiter` that used to live
 # here decorated no route after SPEC-077 and was removed (audit PRF-2).
 
-# Per-IP ceilings for endpoints to stop one scripted laptop saturating the box.
-# Sized coarsely for NAT safety (office/conference sharing one IP).
+# Per-IP ceilings (SPEC-090). Fixed one-minute windows in Redis, keyed on the
+# client IP from core.ip (which a caller cannot forge).
+#
+# They are deliberately coarse. One IP can be a whole room: conference wifi,
+# a campus, or a Malaysian mobile carrier's carrier-grade NAT. Load tests
+# before the SPEC-043 conference demo sized them for 250 people on one address
+# (see tests/test_rate_limit_sizing.py). They exist to stop one scripted
+# machine flooding the API. Per-person fairness is the job of the per-user
+# limits behind them, which an IP cannot share:
+#   login 10/15 min per email+IP and 30/15 min per account; register and
+#   forgot-password 5/15 min; chat 10/min per user; AI tokens 1M/30 min per
+#   user; checkout 10/10 min per user; re-auth for email/password changes.
+# Every value can be overridden with its env var, without a rebuild.
 CATALOG_LIMIT = os.getenv("CATALOG_RATE_LIMIT", "6000/minute")
+SESSION_LIMIT = os.getenv("SESSION_RATE_LIMIT", "3000/minute")  # /auth/session runs on every page load
+AUTH_LIMIT = os.getenv("AUTH_RATE_LIMIT", "120/minute")  # credential endpoints only
+ADMIN_AUTH_LIMIT = os.getenv("ADMIN_AUTH_RATE_LIMIT", "60/minute")
+CHAT_STREAM_LIMIT = os.getenv("CHAT_STREAM_RATE_LIMIT", "300/minute")  # LLM turns
+CHAT_LIMIT = os.getenv("CHAT_RATE_LIMIT", "3000/minute")  # history, read receipts, typing pings
 NOTIFICATION_STREAM_LIMIT = os.getenv("NOTIFICATION_STREAM_RATE_LIMIT", "2000/minute")
 CHECKOUT_LIMIT = os.getenv("CHECKOUT_RATE_LIMIT", "600/minute")
 ACCOUNT_LIMIT = os.getenv("ACCOUNT_RATE_LIMIT", "1000/minute")
-CHAT_STREAM_LIMIT = os.getenv("CHAT_STREAM_RATE_LIMIT", "300/minute")
-AUTH_LIMIT = os.getenv("AUTH_RATE_LIMIT", "120/minute")
-ADMIN_AUTH_LIMIT = os.getenv("ADMIN_AUTH_RATE_LIMIT", "60/minute")
-DEFAULT_LIMIT = os.getenv("DEFAULT_RATE_LIMIT", "10000/minute")
+WEBHOOK_LIMIT = os.getenv("WEBHOOK_RATE_LIMIT", "1200/minute")  # Stripe/Telegram/Resend share few source IPs
+DEFAULT_LIMIT = os.getenv("DEFAULT_RATE_LIMIT", "3000/minute")
+
+_SESSION_PATHS = ("/auth/session", "/auth/callback", "/auth/oauth")
+_WEBHOOK_PATHS = ("/webhooks/", "/payment/webhook/")
 
 
 def parse_rate_limit(limit_str: str) -> tuple[int, int]:
@@ -38,16 +55,22 @@ def parse_rate_limit(limit_str: str) -> tuple[int, int]:
 
 def resolve_route_limit(path: str) -> tuple[str, str]:
     """Map request path to bucket name and rate limit string."""
+    if path.startswith(_WEBHOOK_PATHS):
+        return "webhook", WEBHOOK_LIMIT
     if path.startswith("/admin/auth"):
         return "admin_auth", ADMIN_AUTH_LIMIT
+    if path.startswith(_SESSION_PATHS):
+        return "session", SESSION_LIMIT
     if path.startswith("/auth"):
         return "auth", AUTH_LIMIT
     if path.startswith("/chat/stream"):
         return "chat_stream", CHAT_STREAM_LIMIT
-    if path.startswith("/payment/checkout"):
-        return "checkout", CHECKOUT_LIMIT
     if path.startswith("/chat/notifications"):
         return "notifications", NOTIFICATION_STREAM_LIMIT
+    if path.startswith("/chat"):
+        return "chat", CHAT_LIMIT
+    if path.startswith("/payment/checkout"):
+        return "checkout", CHECKOUT_LIMIT
     if path.startswith("/user"):
         return "user", ACCOUNT_LIMIT
     if path.startswith("/items"):

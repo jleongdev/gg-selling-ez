@@ -101,7 +101,7 @@ async def test_the_session_cookie_opens_the_stream(patch_supabase, fake_supabase
 
     assert response.status_code == 200
     gen = response.body_iterator
-    assert await gen.__anext__() == ": connected\n\n"
+    assert await gen.__anext__() == "retry: 1000\n: connected\n\n"
     assert notification_broker.has_subscribers("user-sse-3") is True
     await gen.aclose()
 
@@ -136,7 +136,7 @@ async def test_a_bearer_token_still_opens_the_stream(monkeypatch, patch_supabase
 
     assert response.status_code == 200
     gen = response.body_iterator
-    assert await gen.__anext__() == ": connected\n\n"
+    assert await gen.__anext__() == "retry: 1000\n: connected\n\n"
     assert notification_broker.has_subscribers("user-sse-5") is True
     await gen.aclose()
 

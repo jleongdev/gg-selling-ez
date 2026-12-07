@@ -112,5 +112,15 @@ def test_client_ip_falls_back_when_there_is_no_peer():
 
 
 @pytest.mark.parametrize("header", ["X-Forwarded-For", "x-forwarded-for", "X-Real-IP"])
-def test_no_client_supplied_header_is_consulted(header):
+def test_no_client_supplied_header_is_consulted(header, monkeypatch):
+    """Off Vercel, every one of these headers is the client's own claim."""
+    monkeypatch.delenv("VERCEL", raising=False)
     assert client_ip(_request({header: "9.9.9.9"}, peer="203.0.113.9")) == "203.0.113.9"
+
+
+def test_on_vercel_only_x_real_ip_counts(monkeypatch):
+    """SPEC-090: Vercel overwrites X-Real-IP on every request, so there it is
+    the peer. X-Forwarded-For is still never read."""
+    monkeypatch.setenv("VERCEL", "1")
+    assert client_ip(_request({"X-Real-IP": "198.51.100.8"}, peer="10.0.0.1")) == "198.51.100.8"
+    assert client_ip(_request({"X-Forwarded-For": "9.9.9.9"}, peer="10.0.0.1")) == "10.0.0.1"
