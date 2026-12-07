@@ -27,6 +27,7 @@ from langgraph.graph import END, StateGraph
 
 from core.cache import redis_client
 from core.env import FRONTEND_URL
+from core.listing_text import strip_listing_header
 from core.media import media_store
 from domains.negotiation import analyze_listing, get_chat_model
 from domains.webhooks.telegram_state import SEEN_DONE_TTL_SECONDS, set_state
@@ -960,7 +961,7 @@ async def start_analysis(chat_id: int, state: dict) -> None:
     # pipeline's interface does not accept seller text; until it does, the
     # merge happens here in the caller (P1-6).
     seller_context = " ".join(c.strip() for c in state.get("captions", []) if c.strip())
-    base_desc = _strip_markdown((result.get("description") or "").strip())
+    base_desc = strip_listing_header(_strip_markdown((result.get("description") or "").strip()))
     if seller_context and seller_context.lower() not in base_desc.lower():
         state["context"] = seller_context
         canonical_desc = f"{base_desc}. Seller notes: {seller_context}" if base_desc else seller_context
@@ -1397,7 +1398,13 @@ async def handle_management_callback(chat_id: int, telegram_id: int, state: dict
             await _send(chat_id, "That listing could not be deleted (not found among your listings).")
             await _mgmt_back_to_menu(chat_id, telegram_id)
             return True
-        deleted = catalog_service.delete_item_for_seller(telegram_id, item_id)
+        # Never-ordered listings leave the database. A listing with orders is
+        # only hidden: orders.item_id cascades, so removing the row would
+        # delete the buyer's order with it.
+        from domains.billing import BillingService
+
+        has_orders = bool(BillingService.list_orders_for_items([item_id]))
+        deleted = catalog_service.delete_item_for_seller(telegram_id, item_id, hard=not has_orders)
         if deleted:
             await _send(chat_id, f"Deleted {state.get('mgmt_item_name')}.")
             await _mgmt_show_fresh_listings(chat_id, telegram_id)

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% import "components.html" as components %}
+
+{% block preheader %}{% if to_new_address %}Confirm {{ new_email }} as your gg-selling-ez sign-in email.{% else %}Confirm the change of your gg-selling-ez email to {{ new_email }}.{% endif %}{% endblock %}
+
+{% block content %}
+{{ components.status_line("Email change") }}
+{% if to_new_address %}
+{{ components.heading("Confirm your new email address") }}
+{{ components.intro("Open the link below to make this address your gg-selling-ez sign-in email. We also sent a link to your current address: the change completes when both are confirmed.") }}
+{{ components.cta_button(confirm_url, "Confirm new address") }}
+{% else %}
+{{ components.heading("Confirm your email change") }}
+{{ components.intro("Someone asked to change your gg-selling-ez sign-in email to the address below. Open the link to approve it from this inbox. The change completes when the new address is confirmed too.") }}
+{{ components.kraft_figure("New address", new_email, mono=True) }}
+{{ components.cta_button(confirm_url, "Approve the change") }}
+{% endif %}
+{{ components.fallback_link(confirm_url) }}
+{{ components.notice_box("The link works once, for 60 minutes. If you did not ask for this, ignore this email: your address stays the same.", "Not you?") }}
+{% endblock %}
+
+{% block footer %}
+<p class="eml-muted" style="margin: 0; font-size: 12px; line-height: 20px; color: #7b7266;">
+  gg-selling-ez &middot; Second-hand items, negotiated by AI
+</p>
+{% endblock %}

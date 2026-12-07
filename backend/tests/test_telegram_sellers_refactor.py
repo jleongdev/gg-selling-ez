@@ -13,7 +13,7 @@ def _mock_client(data=None):
     client = MagicMock()
     res = SimpleNamespace(data=data if data is not None else [])
     chain = client.table.return_value
-    for method in ("select", "insert", "update", "upsert", "eq", "is_", "order", "limit"):
+    for method in ("select", "insert", "update", "upsert", "delete", "eq", "is_", "order", "limit"):
         getattr(chain, method).return_value = chain
     chain.execute.return_value = res
     return client, chain
@@ -96,10 +96,18 @@ def test_catalog_service_seller_crud(monkeypatch):
 
     # Non-owner update/delete returns None / False when DB yields empty rows.
     empty_client, _ = _mock_client([])
-    assert CatalogService.update_item_for_seller(888, "item-uuid-1", {"price": 100}, supabase_client=empty_client) is None
+    assert (
+        CatalogService.update_item_for_seller(888, "item-uuid-1", {"price": 100}, supabase_client=empty_client) is None
+    )
     assert CatalogService.delete_item_for_seller(888, "item-uuid-1", supabase_client=empty_client) is False
 
     assert CatalogService.delete_item_for_seller(999, "item-uuid-1", supabase_client=client) is True
+    chain.update.assert_called()
+
+    hard_client, hard_chain = _mock_client([item_row])
+    assert CatalogService.delete_item_for_seller(999, "item-uuid-1", supabase_client=hard_client, hard=True) is True
+    hard_chain.delete.assert_called_once()
+    hard_chain.update.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

@@ -456,11 +456,12 @@ function PasswordSection({ userId }: { userId: string }) {
 export default function ProfilePage() {
   const { t } = useI18n();
   const { user, loading } = useAuth();
-  const [emailUpdated, setEmailUpdated] = useState(false);
+  const [emailStatus, setEmailStatus] = useState<string | null>(null);
 
   useEffect(() => {
-    // GET /auth/callback lands an email-change link on ?status=email_updated.
-    setEmailUpdated(new URLSearchParams(window.location.search).get("status") === "email_updated");
+    // GET /auth/callback lands email-change links on ?status=email_updated
+    // (both addresses confirmed) or ?status=email_change_pending (one of two).
+    setEmailStatus(new URLSearchParams(window.location.search).get("status"));
   }, []);
 
   if (loading) {
@@ -500,7 +501,10 @@ export default function ProfilePage() {
         <p className="mt-1 text-sm text-coffee">{user.email}</p>
       </div>
 
-      {emailUpdated && (
+      {emailStatus === "email_change_pending" && (
+        <Notice feedback={{ kind: "ok", text: t("profile.emailPending") }} />
+      )}
+      {emailStatus === "email_updated" && (
         <Notice feedback={{ kind: "ok", text: t("profile.emailUpdated") }} />
       )}
 

@@ -1,5 +1,7 @@
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from core import email_service
 from core.env import RESEND_FORWARD_TO
 
@@ -575,3 +577,22 @@ def test_password_reset_email_carries_the_link(monkeypatch):
     assert captured["subject"] == "Reset your gg-selling-ez password"
     assert captured["html"].count("token_hash=abc&amp;type=recovery") >= 2  # button + fallback link
     assert "#7f5539" in captured["html"]
+
+
+@pytest.mark.parametrize("to_new", [True, False])
+def test_email_change_confirmation_renders_the_link(monkeypatch, to_new):
+    from core import email_service
+
+    captured = {}
+    monkeypatch.setattr(
+        email_service,
+        "_send_email",
+        lambda to, subject, html: captured.update(to=to, subject=subject, html=html) or True,
+    )
+    url = "https://api.example.app/auth/callback?type=email_change&change=abc"
+    assert email_service.send_email_change_confirmation(
+        "someone@example.com", url, new_email="new@example.com", to_new_address=to_new
+    )
+    assert captured["html"].count("change=abc") >= 2  # button + fallback link
+    assert ("Confirm your new email address" in captured["html"]) is to_new
+    assert ("new@example.com" in captured["html"]) is True
