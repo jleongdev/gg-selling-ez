@@ -60,6 +60,44 @@ async def test_get_all_orders_success_with_buyer_email_enrichment(client, admin_
     assert by_id["o4"]["buyer_email"] is None
 
 
+async def test_get_all_orders_attaches_seller_identity(client, admin_user, admin_supabase, monkeypatch):
+    admin_user()
+    orders_data = [{"id": "o1", "item_id": "i1", "buyer_id": "u1", "amount": 100}]
+    admin_supabase.table.return_value.select.return_value.order.return_value.execute.return_value = (
+        make_supabase_result(orders_data)
+    )
+    admin_supabase.auth.admin.list_users.return_value = [
+        SimpleNamespace(id="u1", email="alice@example.com", user_metadata={}),
+    ]
+
+    from domains.catalog import CatalogService
+    from domains.identity import SellerService
+
+    monkeypatch.setattr(
+        CatalogService,
+        "get_sellers_for_items",
+        staticmethod(lambda item_ids, supabase_client=None: {"i1": 555}),
+    )
+    monkeypatch.setattr(
+        SellerService,
+        "list_telegram_sellers",
+        staticmethod(
+            lambda supabase_client=None: [
+                {"telegram_id": 555, "username": "fiza", "display_name": "Fiza"},
+            ]
+        ),
+    )
+
+    response = await client.get("/admin/orders")
+
+    assert response.status_code == 200
+    order = response.json()[0]
+    assert order["buyer_email"] == "alice@example.com"
+    assert order["seller_telegram_id"] == 555
+    assert order["seller_username"] == "fiza"
+    assert order["seller_display_name"] == "Fiza"
+
+
 async def test_get_all_orders_enrichment_exception_still_returns_orders(client, admin_user, admin_supabase):
     admin_user()
     orders_data = [{"id": "o1", "buyer_id": "u1", "amount": 100}]

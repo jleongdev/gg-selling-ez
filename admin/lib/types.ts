@@ -40,6 +40,9 @@ export interface AdminOrder {
   item_name: string | null;
   buyer_id: string | null;
   buyer_email: string | null;
+  seller_telegram_id: number | null;
+  seller_username: string | null;
+  seller_display_name: string | null;
   amount: number | null;
   status: OrderStatus | string;
   stripe_payment_id: string | null;

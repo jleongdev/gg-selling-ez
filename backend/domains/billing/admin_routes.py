@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from core.logger import logger
 from core.schemas import OrderStatusUpdate, PayoutStatusUpdate
-from domains.identity import IdentityService, verify_admin, write_audit
+from domains.identity import IdentityService, SellerService, verify_admin, write_audit
 
 router = APIRouter()
 
@@ -47,7 +47,7 @@ def _notify_buyer_of_delivery(order: dict) -> dict:
 
 @router.get("/orders")
 def get_all_orders():
-    """Get all orders with buyer email and seller payout status."""
+    """Get all orders with buyer email, seller identity, and payout status."""
     from core.connector import admin_supabase
 
     res = admin_supabase.table("orders").select("*").order("created_at", desc=True).execute()
@@ -60,8 +60,38 @@ def get_all_orders():
     except Exception as e:
         logger.warning(f"Could not fetch users for order emails: {e}")
 
+    # Resolve the consignment seller behind each order through its item. Orders
+    # store item_id only; the item (catalog) holds seller_telegram_id and the
+    # profile lives in telegram_sellers (identity). Go through those domains'
+    # services rather than querying their tables from billing.
+    seller_tid_by_item: dict[str, int] = {}
+    item_ids = {o["item_id"] for o in orders if o.get("item_id")}
+    if item_ids:
+        from domains.catalog import CatalogService
+
+        try:
+            seller_tid_by_item = CatalogService.get_sellers_for_items(list(item_ids), admin_supabase)
+        except Exception as e:
+            logger.warning(f"Could not fetch items for order sellers: {e}")
+
+    seller_profiles: dict[int, dict] = {}
+    seller_ids = {tid for tid in seller_tid_by_item.values() if tid is not None}
+    if seller_ids:
+        try:
+            for seller in SellerService.list_telegram_sellers(admin_supabase):
+                tid = seller.get("telegram_id")
+                if tid is not None:
+                    seller_profiles[tid] = seller
+        except Exception as e:
+            logger.warning(f"Could not fetch seller profiles for orders: {e}")
+
     for o in orders:
         o["buyer_email"] = emails.get(o.get("buyer_id"))
+        seller_tid = seller_tid_by_item.get(o.get("item_id"))
+        seller = seller_profiles.get(seller_tid) if seller_tid is not None else None
+        o["seller_telegram_id"] = seller_tid
+        o["seller_username"] = seller.get("username") if seller else None
+        o["seller_display_name"] = seller.get("display_name") if seller else None
 
     return orders
 
