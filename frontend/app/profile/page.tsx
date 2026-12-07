@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle,
@@ -18,6 +19,7 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { changeEmail, changePassword, updateDisplayName } from "@/lib/account";
 import { ApiError } from "@/lib/errors";
+import { useToast } from "@/lib/toast";
 import { getShippingProfile, saveShippingProfile } from "@/lib/profile";
 
 type Feedback = { kind: "ok" | "error"; text: string } | null;
@@ -348,6 +350,9 @@ function PasswordSection({ userId }: { userId: string }) {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const router = useRouter();
+  const toast = useToast();
+  const { signOut } = useAuth();
 
   const problem =
     next && next.length < 8
@@ -365,22 +370,34 @@ function PasswordSection({ userId }: { userId: string }) {
     setFeedback(null);
     try {
       await changePassword(userId, current, next);
-      setFeedback({ kind: "ok", text: "Password updated. Other devices have been signed out." });
-      setCurrent("");
-      setNext("");
-      setConfirm("");
     } catch (caught) {
       setFeedback({ kind: "error", text: errorText(caught, "Could not change your password.") });
-    } finally {
       setBusy(false);
+      return;
     }
+    // Supabase revokes every session when the password changes, this one
+    // included, so sign out on purpose and say so.
+    toast.add({
+      id: "password-changed",
+      title: "Your password has been changed",
+      description: "Logging out now… Sign in again with your new password.",
+      color: "success",
+      duration: 0,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    try {
+      await signOut();
+    } catch {
+      // The local sign-out in signOut() already ran.
+    }
+    router.push("/login");
   }
 
   return (
     <Section
       icon={<KeyRound size={20} aria-hidden="true" />}
       title="Password"
-      description="Enter your current password to set a new one. Other devices are signed out afterwards."
+      description="Enter your current password to set a new one. You are then signed out on every device, including this one."
     >
       <form onSubmit={onSubmit} className="flex flex-col gap-3">
         <Notice feedback={feedback} />

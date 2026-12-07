@@ -402,6 +402,8 @@ async def test_sec23_register_and_forgot_password_are_rate_limited(client, monke
     fake_auth.auth.sign_up.return_value = SimpleNamespace(session=None)
     fake_auth.auth.reset_password_email.return_value = None
     monkeypatch.setattr(auth_routes, "new_user_client", lambda: fake_auth)
+    monkeypatch.setattr(auth_routes, "admin_supabase", MagicMock())
+    monkeypatch.setattr("core.email_service.send_password_reset_email", lambda *_: True)
 
     for _ in range(auth_routes._REGISTER_MAX):
         res = await client.post("/auth/register", json={"email": "spam@example.com", "password": "password123"})

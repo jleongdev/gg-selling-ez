@@ -154,6 +154,18 @@ def _profile_url() -> str:
     return f"{FRONTEND_URL}/profile"
 
 
+def send_password_reset_email(to_email: str, reset_url: str) -> bool:
+    """Send the password reset link (SPEC-088).
+
+    We send this ourselves instead of through Supabase's mailer: the link
+    carries a token_hash, so it works in any browser and does not depend on
+    the auth templates configured in the Supabase project.
+    """
+    subject = "Reset your gg-selling-ez password"
+    html = render_email_template("password_reset.html", {"subject": subject, "reset_url": reset_url})
+    return _send_email(to_email, subject, html)
+
+
 def send_purchase_receipt(buyer_email: str, order: dict) -> bool:
     """Send an order purchase receipt to the buyer."""
     item_name = order.get("item_name") or "Item"

@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useI18n } from "./i18n";
 
 export type ToastColor = "success" | "error" | "info";
 
@@ -78,13 +79,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const clear = useCallback(() => setToasts([]), []);
 
   const api = useMemo(() => ({ toasts, add, remove, clear }), [toasts, add, remove, clear]);
+  const { t } = useI18n();
 
   return (
     <ToastContext.Provider value={api}>
       {children}
       <div
         aria-live="polite"
-        aria-label="Notifications"
+        aria-label={t("toast.region")}
         className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2"
       >
         {toasts.map((toast) => (
@@ -102,6 +104,7 @@ export function useToast(): ToastApi {
 }
 
 function ToastCard({ toast, onClose }: { toast: Toast; onClose: () => void }) {
+  const { t } = useI18n();
   const style = COLOR_STYLES[toast.color];
   const Icon = toast.icon ?? style.icon;
   const [accentText, accentBg] = style.accent.split(" ");
@@ -144,7 +147,7 @@ function ToastCard({ toast, onClose }: { toast: Toast; onClose: () => void }) {
         <button
           type="button"
           onClick={onClose}
-          aria-label="Dismiss notification"
+          aria-label={t("toast.dismiss")}
           className="-m-1 shrink-0 rounded-md p-1 text-coffee transition-colors hover:bg-sand hover:text-ink"
         >
           <X size={16} aria-hidden="true" />

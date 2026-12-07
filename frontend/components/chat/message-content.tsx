@@ -8,6 +8,7 @@
 import type { ReactNode } from "react";
 import { CreditCard, ShieldCheck } from "lucide-react";
 import { formatMYR } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 
 const ALLOWED_LINK_HOSTS = new Set(["checkout.stripe.com", "buy.stripe.com"]);
 
@@ -65,18 +66,19 @@ function tidy(text: string): string {
 }
 
 function BuyNowCard({ href, price }: { href: string; price: number | null }) {
+  const { t } = useI18n();
   return (
     <div className="my-2 flex flex-col gap-3 border border-coffee bg-cream p-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-coffee">
-          Deal agreed
+          {t("chat.dealAgreed")}
         </p>
         <p className="text-lg font-bold text-ink">
-          {price !== null ? formatMYR(price) : "Negotiated price"}
+          {price !== null ? formatMYR(price) : t("chat.negotiatedPrice")}
         </p>
         <p className="flex items-center gap-1 text-xs text-coffee">
           <ShieldCheck size={12} aria-hidden="true" />
-          Secure payment by Stripe · link valid for 3 days
+          {t("chat.securePayment")}
         </p>
       </div>
       <a
@@ -85,7 +87,7 @@ function BuyNowCard({ href, price }: { href: string; price: number | null }) {
         className="btn-primary inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold no-underline"
       >
         <CreditCard size={15} aria-hidden="true" />
-        Buy now{price !== null ? ` · ${formatMYR(price)}` : ""}
+        {price !== null ? t("item.buyNowPrice", { price: formatMYR(price) }) : t("chat.buyNow")}
       </a>
     </div>
   );
@@ -99,6 +101,7 @@ export function MessageContent({
   // The negotiated price, used when the link label carries no amount.
   fallbackPrice?: number | null;
 }) {
+  const { t } = useI18n();
   const text = tidy(content);
   const nodes: ReactNode[] = [];
   // Text and inline links between cards; flushed into one block at a card.
@@ -169,7 +172,7 @@ export function MessageContent({
           rel="noopener noreferrer"
           className="font-semibold underline underline-offset-2"
         >
-          {markdownLabel ?? "Track your parcel"}
+          {markdownLabel ?? t("chat.trackParcel")}
         </a>,
       );
       buffer += trailing;

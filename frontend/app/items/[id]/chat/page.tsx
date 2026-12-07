@@ -29,6 +29,7 @@ import { streamChat } from "@/lib/chat-stream";
 import { API_URL } from "@/lib/env";
 import { ApiError } from "@/lib/errors";
 import { formatMYR } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 import { effectivePrice, isSold, localizedItem, parseImages } from "@/lib/items";
 
 interface Message {
@@ -72,6 +73,7 @@ export default function ChatPage({
   const { data: item, isPending: itemPending, isError: itemError, error: itemErrorObj } =
     useItem(itemId);
   const { user, loading: authLoading } = useAuth();
+  const { locale, t } = useI18n();
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -314,26 +316,26 @@ export default function ChatPage({
           onDiscount: (price) => setDiscountedPrice(price),
           onError: (message) => setErrorText(message),
           onTurnTimeout: () =>
-            setErrorText("The sales agent ran out of time on that reply. Try again."),
+            setErrorText(t("chat.errTimeout")),
         },
         controller.signal,
       );
     } catch (caught) {
       if (caught instanceof ApiError) {
         if (caught.status === 401) {
-          setErrorText("Your session ended. Please sign in again.");
+          setErrorText(t("chat.errSession"));
         } else if (caught.status === 429) {
           setCooldown(caught.retryAfterSeconds ?? 30);
           setErrorText(
             caught.retryAfterSeconds
-              ? `Too many messages — try again in ${caught.retryAfterSeconds}s.`
-              : "Too many messages. Please wait a moment.",
+              ? t("chat.errRateSeconds", { seconds: caught.retryAfterSeconds })
+              : t("chat.errRate"),
           );
         } else {
           setErrorText(caught.message);
         }
       } else if ((caught as Error)?.name !== "AbortError") {
-        setErrorText("The server is unreachable. Please try again.");
+        setErrorText(t("chat.errServer"));
       }
     } finally {
       streamingReplyActive.current = false;
@@ -363,7 +365,7 @@ export default function ChatPage({
       setHasMore(page.has_more);
       setNextOffset(page.next_offset);
     } catch {
-      setErrorText("Could not load older messages.");
+      setErrorText(t("chat.errOlder"));
     } finally {
       setLoadingOlder(false);
     }
@@ -386,14 +388,14 @@ export default function ChatPage({
           <AlertCircle size={18} aria-hidden="true" />
           {itemErrorObj instanceof ApiError
             ? itemErrorObj.message
-            : "This item could not be loaded."}
+            : t("chat.loadError")}
         </p>
         <Link
           href="/browse"
           className="inline-flex items-center gap-1 text-sm font-medium text-coffee underline"
         >
           <ArrowLeft size={15} aria-hidden="true" />
-          Back to catalog
+          {t("item.back")}
         </Link>
       </div>
     );
@@ -408,29 +410,26 @@ export default function ChatPage({
           className="mb-6 inline-flex items-center gap-1 text-sm font-medium text-coffee underline hover:text-ink"
         >
           <ArrowLeft size={15} aria-hidden="true" />
-          Back to item
+          {t("chat.backToItem")}
         </Link>
-        <h1 className="text-2xl font-bold text-ink">Sign in to negotiate</h1>
-        <p className="mt-2 text-sm text-coffee">
-          The sales agent needs to know who it is talking to. Sign in or create an
-          account to chat about this item.
-        </p>
+        <h1 className="text-2xl font-bold text-ink">{t("chat.signInTitle")}</h1>
+        <p className="mt-2 text-sm text-coffee">{t("chat.signInBody")}</p>
         <div className="mt-6 flex gap-3">
           <Link
             href={`/login?next=${encodeURIComponent(next)}`}
             className="btn-primary px-5 py-2 font-semibold"
           >
-            Sign in
+            {t("nav.signIn")}
           </Link>
           <Link href="/register" className="btn-secondary px-5 py-2 font-semibold">
-            Register
+            {t("nav.register")}
           </Link>
         </div>
       </div>
     );
   }
 
-  const localized = localizedItem(item, "en");
+  const localized = localizedItem(item, locale);
   const [cover] = parseImages(item);
   const sold = isSold(item);
   // Sold to someone else: negotiation is closed. Sold to this buyer: the chat
@@ -451,12 +450,12 @@ export default function ChatPage({
           className="inline-flex items-center gap-1 text-sm font-medium text-coffee underline hover:text-ink"
         >
           <ArrowLeft size={15} aria-hidden="true" />
-          Back to item
+          {t("chat.backToItem")}
         </Link>
         {!aiEnabled && (
           <span className="inline-flex items-center gap-1 border border-coffee bg-sand px-2 py-1 text-xs font-semibold text-ink">
             <User size={13} aria-hidden="true" />
-            A human seller has taken over
+            {t("chat.humanTakeover")}
           </span>
         )}
       </div>
@@ -467,20 +466,20 @@ export default function ChatPage({
             <img src={cover} alt="" className="h-full w-full object-cover" />
           ) : (
             <div className="flex h-full w-full items-center justify-center text-xs text-coffee">
-              No photo
+              {t("card.noPhoto")}
             </div>
           )}
         </div>
         <div className="min-w-0 flex-1 basis-40">
           <h1 className="truncate text-lg font-bold text-ink">{localized.name}</h1>
           <p className="text-sm text-coffee">
-            Listed {formatMYR(item.price)} · negotiating with the sales agent
+            {t("chat.listedNegotiating", { price: formatMYR(item.price) })}
           </p>
         </div>
         <div className="flex w-full items-center justify-between gap-3 sm:block sm:w-auto sm:text-right">
           <div className="hidden items-center gap-1 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-coffee sm:flex sm:justify-end">
             <Tag size={13} aria-hidden="true" />
-            Current price
+            {t("chat.currentPrice")}
           </div>
           <div className="text-lg font-bold text-ink">{formatMYR(currentPrice)}</div>
           {!sold && (
@@ -495,7 +494,7 @@ export default function ChatPage({
               ) : (
                 <CreditCard size={13} aria-hidden="true" />
               )}
-              {checkoutPending ? "Starting…" : "Buy now"}
+              {checkoutPending ? t("chat.starting") : t("chat.buyNow")}
             </button>
           )}
         </div>
@@ -518,7 +517,7 @@ export default function ChatPage({
               ) : (
                 <History size={13} aria-hidden="true" />
               )}
-              {loadingOlder ? "Loading…" : "Load older messages"}
+              {loadingOlder ? t("chat.loadingOlder") : t("chat.loadOlder")}
             </button>
           </div>
         )}
@@ -526,10 +525,7 @@ export default function ChatPage({
         {messages.length === 0 && !sending && (
           <p className="flex items-start gap-2 border border-tan bg-sand px-4 py-3 text-sm text-ink">
             <Bot size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-coffee" />
-            <span>
-              Ask the sales agent anything about this item, or send an offer. It
-              replies in English, Malay or Chinese.
-            </span>
+            <span>{t("chat.empty")}</span>
           </p>
         )}
 
@@ -556,12 +552,12 @@ export default function ChatPage({
                   {message.role === "user" ? (
                     <>
                       <User size={12} aria-hidden="true" />
-                      You
+                      {t("chat.you")}
                     </>
                   ) : (
                     <>
                       <Bot size={12} aria-hidden="true" />
-                      Sales agent
+                      {t("chat.agent")}
                     </>
                   )}
                 </div>
@@ -573,7 +569,7 @@ export default function ChatPage({
           {showThinking && (
             <li className="chat-bubble chat-bubble--seller">
               <span className="chat-muted">
-                {statusLabel || "Sales agent is typing…"}
+                {statusLabel || t("chat.typing")}
               </span>
             </li>
           )}
@@ -601,13 +597,13 @@ export default function ChatPage({
           <p className="text-sm font-semibold text-ink">
             {purchased
               ? orderStatus === "shipped" || orderStatus === "delivered"
-                ? "Your order has shipped. Ask here if you have any questions."
+                ? t("chat.shipped")
                 : orderStatus === "confirmed"
-                  ? "Your order is confirmed. The seller is preparing it for shipping."
-                  : "You bought this item. Reply here to confirm your delivery details."
+                  ? t("chat.confirmed")
+                  : t("chat.bought")
               : sold
-                ? "This item is sold — negotiation is closed."
-                : `Agreed price: ${formatMYR(currentPrice)}`}
+                ? t("chat.soldClosed")
+                : t("chat.agreedPrice", { price: formatMYR(currentPrice) })}
           </p>
           {!sold && (
             <button
@@ -621,7 +617,7 @@ export default function ChatPage({
               ) : (
                 <CreditCard size={15} aria-hidden="true" />
               )}
-              {checkoutPending ? "Starting…" : `Buy now · ${formatMYR(currentPrice)}`}
+              {checkoutPending ? t("chat.starting") : t("item.buyNowPrice", { price: formatMYR(currentPrice) })}
             </button>
           )}
         </div>
@@ -634,12 +630,12 @@ export default function ChatPage({
           value={draft}
           placeholder={
             closed
-              ? "This item is sold"
+              ? t("chat.placeholderSold")
               : purchased
-                ? "Reply to the sales agent"
+                ? t("chat.placeholderReply")
               : cooldown > 0
-                ? `Wait ${cooldown}s before the next message`
-                : "Send a message or an offer, e.g. 40"
+                ? t("chat.placeholderWait", { seconds: cooldown })
+                : t("chat.placeholder")
           }
           onChange={(event) => onDraftChange(event.target.value)}
           disabled={sending || closed || cooldown > 0}
@@ -654,7 +650,7 @@ export default function ChatPage({
           ) : (
             <Send size={16} aria-hidden="true" />
           )}
-          Send
+          {t("chat.send")}
         </button>
       </form>
     </div>

@@ -26,13 +26,15 @@ import {
   parseImages,
 } from "@/lib/items";
 import type { Item } from "@/lib/types";
+import { useI18n } from "@/lib/i18n";
 
 interface ItemDetailProps {
   item: Item;
 }
 
 function ItemDetail({ item }: ItemDetailProps) {
-  const localized = localizedItem(item, "en");
+  const { locale, t } = useI18n();
+  const localized = localizedItem(item, locale);
   const images = parseImages(item);
   const price = effectivePrice(item);
   const discounted =
@@ -49,7 +51,7 @@ function ItemDetail({ item }: ItemDetailProps) {
         className="inline-flex w-fit items-center gap-1 text-sm font-medium text-coffee underline hover:text-ink"
       >
         <ArrowLeft size={15} aria-hidden="true" />
-        Back to catalog
+        {t("item.back")}
       </Link>
       <div className="grid gap-8 lg:grid-cols-2">
         <ItemGallery images={images} alt={localized.name} />
@@ -60,16 +62,16 @@ function ItemDetail({ item }: ItemDetailProps) {
             <div className="mt-2 flex flex-wrap gap-2 text-sm text-coffee">
               <span className="inline-flex items-center gap-1 border border-tan bg-sand px-2 py-1">
                 <Tag size={14} aria-hidden="true" />
-                {conditionLabel(item.condition)}
+                {conditionLabel(localized.condition, locale)}
               </span>
               <span className="inline-flex items-center gap-1 border border-tan bg-sand px-2 py-1">
                 <Calendar size={14} aria-hidden="true" />
-                Listed {formatDate(item.created_at)}
+                {t("item.listed", { date: formatDate(item.created_at, locale) })}
               </span>
               {sold && (
                 <span className="inline-flex items-center gap-1 border border-coffee bg-coffee px-2 py-1 text-cream">
                   <CheckCircle size={14} aria-hidden="true" />
-                  Sold
+                  {t("item.sold")}
                 </span>
               )}
             </div>
@@ -88,10 +90,10 @@ function ItemDetail({ item }: ItemDetailProps) {
 
           <div className="border border-tan bg-sand p-4">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-coffee">
-              Description
+              {t("item.description")}
             </h2>
             <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink">
-              {localized.description || "No description provided."}
+              {localized.description || t("item.noDescription")}
             </p>
           </div>
 
@@ -103,7 +105,7 @@ function ItemDetail({ item }: ItemDetailProps) {
               disabled
               className="cursor-not-allowed border border-tan bg-cream px-6 py-3 text-center font-semibold text-coffee"
             >
-              Sold — negotiation closed
+              {t("item.soldClosed")}
             </button>
           ) : (
             <div className="flex flex-col gap-3">
@@ -124,15 +126,15 @@ function ItemDetail({ item }: ItemDetailProps) {
                     <CreditCard size={18} aria-hidden="true" />
                   )}
                   {pending
-                    ? "Starting checkout…"
-                    : `Buy now · ${formatMYR(price)}`}
+                    ? t("item.startingCheckout")
+                    : t("item.buyNowPrice", { price: formatMYR(price) })}
                 </button>
                 <Link
                   href={`/items/${item.item_id ?? item.id}/chat`}
                   className="btn-secondary inline-flex items-center justify-center gap-2 px-6 py-3 text-center font-semibold"
                 >
                   <MessageCircle size={18} aria-hidden="true" />
-                  Negotiate with sales agent
+                  {t("item.negotiate")}
                 </Link>
               </div>
               {error && (
@@ -164,12 +166,13 @@ export default function ItemDetailPage({
   const { id } = use(params);
   const itemId = decodeURIComponent(id ?? "");
   const { data, isPending, isError, error } = useItem(itemId);
+  const { t } = useI18n();
 
   if (isPending) {
     return (
       <p className="flex items-center gap-2 text-ink">
         <Loader2 size={18} className="animate-spin" aria-hidden="true" />
-        Loading item…
+        {t("item.loading")}
       </p>
     );
   }
@@ -178,9 +181,9 @@ export default function ItemDetailPage({
     const message =
       error instanceof ApiError
         ? error.status === 404
-          ? "This item does not exist."
+          ? t("item.notFound")
           : error.message
-        : "The server is unreachable.";
+        : t("common.serverUnreachable");
     return (
       <div className="flex flex-col gap-3">
         <p className="flex items-center gap-2 text-ink">
@@ -192,7 +195,7 @@ export default function ItemDetailPage({
           className="inline-flex items-center gap-1 text-sm font-medium text-coffee underline"
         >
           <ArrowLeft size={15} aria-hidden="true" />
-          Back to catalog
+          {t("item.back")}
         </Link>
       </div>
     );
