@@ -1149,6 +1149,8 @@ async def _handle_min_price_text(chat_id: int, telegram_id: int, state: dict, te
         return
     state["min_price"] = f"{price:.2f}"  # canonical 2-dp money string
     await set_state(chat_id, state)
+    # Only the seller sees this chat, so naming the private minimum is safe.
+    await _send(chat_id, f"Minimum price set to {_fmt_money(price)}. Buyers never see it. Publishing your listing…")
     await _publish_listing(chat_id, state)
 
 

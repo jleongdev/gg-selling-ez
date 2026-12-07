@@ -407,6 +407,34 @@ def test_merge_album_photos_adds_late_photos_once():
     assert [p["file_id"] for p in state["photos"]] == ["p1", "p2"]
 
 
+async def test_registered_seller_album_from_menu_starts_listing(
+    client, mock_send, mock_seller_service, mock_catalog_service, album_analysis
+):
+    chat_id = 9200
+    mock_seller_service.get_telegram_seller.return_value = {"telegram_id": chat_id, "display_name": "Terry"}
+    cache.redis_client.setex(f"tg:state:{chat_id}", 1800, json.dumps({"step": "menu", "telegram_id": chat_id}))
+
+    await _album(client, chat_id, ["m1", "m2", "m3", "m4"], "mg-menu")
+
+    state = json.loads(cache.redis_client.get(f"tg:state:{chat_id}"))
+    assert len(state["photos"]) == 4
+    album_analysis.assert_awaited_once()
+    assert "Tap Create Listing" not in _texts(mock_send)
+
+
+async def test_album_mid_other_flow_hints_once(client, mock_send, mock_seller_service, mock_catalog_service):
+    chat_id = 9201
+    mock_seller_service.get_telegram_seller.return_value = {"telegram_id": chat_id}
+    cache.redis_client.setex(
+        f"tg:state:{chat_id}", 1800, json.dumps({"step": "mgmt_edit_pick", "telegram_id": chat_id})
+    )
+
+    for i, fid in enumerate(["x1", "x2", "x3", "x4"], 1):
+        await _post(client, _photo_update(i, chat_id, fid, group="mg-busy"))
+
+    assert _texts(mock_send).count("Tap Create Listing") == 1
+
+
 async def test_five_photos_rejected_with_guidance(
     client, mock_send, mock_seller_service, mock_catalog_service, registered_state
 ):
@@ -765,6 +793,7 @@ async def test_nl_min_price_accepted(
     await _text(client, 211, registered_state, "My lowest price is 800", from_={"id": registered_state})
     state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
     assert state["min_price"] == "800.00"
+    assert "Minimum price set to RM800.00" in _texts(mock_send)
 
 
 async def test_min_price_above_public_price_rejected(
