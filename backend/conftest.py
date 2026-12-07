@@ -360,6 +360,10 @@ def fake_stripe(monkeypatch):
     client.v1.products.create = MagicMock()
     client.v1.products.update = MagicMock()
     client.v1.prices.create = MagicMock()
+    client.v1.products.create.return_value.id = "prod_test"
+    client.v1.prices.create.return_value.id = "price_test"
+    client.v1.payment_links.create.return_value.id = "plink_test"
+    client.v1.payment_links.create.return_value.url = "https://buy.stripe.com/test"
     client.v1.payment_intents.retrieve = MagicMock()
     client.v1.charges.retrieve = MagicMock()
     client.construct_event = MagicMock()

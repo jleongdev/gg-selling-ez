@@ -1,7 +1,24 @@
 import { describe, expect, test } from "bun:test";
 
 import { conditionLabel } from "./format";
-import { localizedItem } from "./items";
+import { effectivePrice, localizedItem, savingsForPrice } from "./items";
+
+test("RM35 public and RM28 authorized show RM7 and 20% savings", () => {
+  const item = { price: 35, discounted_price: 28 };
+  expect(effectivePrice(item)).toBe(28);
+  expect(savingsForPrice(item.price, effectivePrice(item))).toEqual({ amount: 7, fraction: 0.2 });
+  expect(item.price).toBe(35);
+});
+
+test.each([undefined, null, 0, -1, 35, 36])("unavailable or invalid quote %s shows no savings", (quote) => {
+  const item = { price: 35, discounted_price: quote };
+  expect(effectivePrice(item)).toBe(35);
+  expect(savingsForPrice(item.price, effectivePrice(item))).toBeNull();
+});
+
+test("savings preserve sen when subtracting fractional MYR prices", () => {
+  expect(savingsForPrice(50, 31.5)).toEqual({ amount: 18.5, fraction: 0.37 });
+});
 
 describe("Telegram storefront listing translations", () => {
   const item = {

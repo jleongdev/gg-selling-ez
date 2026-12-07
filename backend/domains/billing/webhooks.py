@@ -40,6 +40,12 @@ def matches_authorized_amount(session, metadata) -> bool:
     )
 
 
+def checkout_price_check(session, metadata) -> dict:
+    if stripe_get(metadata, "authorized_amount_sen") is None:
+        return {}
+    return {"check_current_price": True, "checkout_link_id": stripe_get(session, "payment_link")}
+
+
 def handle_checkout_completed(event) -> dict:
     """
     Called when a Stripe payment is successful.
@@ -86,6 +92,7 @@ def handle_checkout_completed(event) -> dict:
         amount=amount,
         item_name=item_name,
         buyer_email=buyer_email,
+        **checkout_price_check(session, metadata),
     )
     logger.info(f"Fulfillment result: {result.get('status')}")
     return result

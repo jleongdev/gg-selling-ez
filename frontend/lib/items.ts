@@ -96,10 +96,16 @@ export function localizedItem(item: Item, locale: string): { name: string; descr
 }
 
 export function effectivePrice(item: Item): number {
-  if (item.discounted_price != null && item.discounted_price < item.price) {
+  if (item.discounted_price != null && item.discounted_price > 0 && item.discounted_price < item.price) {
     return item.discounted_price;
   }
   return item.price;
+}
+
+export function savingsForPrice(publicPrice: number, currentPrice: number) {
+  const publicSen = Math.round(publicPrice * 100);
+  const savedSen = publicSen - Math.round(currentPrice * 100);
+  return currentPrice > 0 && savedSen > 0 ? { amount: savedSen / 100, fraction: savedSen / publicSen } : null;
 }
 
 export function isSold(item: Item): boolean {

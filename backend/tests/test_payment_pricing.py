@@ -42,13 +42,11 @@ def test_reads_a_pending_payment_links_locked_price():
     assert active_negotiated_price("u1", "i1") == 750.0
 
 
-def test_lowest_live_quote_wins_when_both_exist():
-    """A locked pending link at RM800 and a fresher cached counter at RM850 —
-    the buyer pays the lowest price they have actually been quoted."""
+def test_current_quote_overrides_an_older_payment_link():
     _seed_pending("u1", "i1", 800.0)
     redis_client.setex("negotiated_price:u1:i1", 3600, "850.0")
 
-    assert active_negotiated_price("u1", "i1") == 800.0
+    assert active_negotiated_price("u1", "i1") == 850.0
 
 
 def test_is_scoped_per_user_and_item():

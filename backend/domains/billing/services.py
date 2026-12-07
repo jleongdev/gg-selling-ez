@@ -84,6 +84,35 @@ class BillingService:
         return res.data or []
 
     @staticmethod
+    def verified_order_for_item(user_id: str, item_id: str) -> dict | None:
+        if not user_id or not item_id:
+            return None
+        orders = (
+            admin_supabase.table("orders")
+            .select("id, stripe_payment_id, status")
+            .eq("buyer_id", user_id)
+            .eq("item_id", item_id)
+            .in_("status", ["pending_info", "confirmed", "shipped", "delivered"])
+            .execute()
+        ).data
+        for order in orders or []:
+            payment_id = order.get("stripe_payment_id")
+            if not payment_id:
+                continue
+            settled = (
+                admin_supabase.table("transactions")
+                .select("stripe_payment_id")
+                .eq("stripe_payment_id", payment_id)
+                .eq("item_id", item_id)
+                .eq("status", "completed")
+                .limit(1)
+                .execute()
+            ).data
+            if settled:
+                return order
+        return None
+
+    @staticmethod
     def get_order_shipping_for_buyer(order_id: str, user_id: str, supabase_client: Any = None) -> dict | None:
         """
         The shipping fields already recorded on a buyer's order.

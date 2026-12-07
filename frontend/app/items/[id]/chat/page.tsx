@@ -2,6 +2,7 @@
 
 import { use, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowLeft,
@@ -29,8 +30,10 @@ import { streamChat } from "@/lib/chat-stream";
 import { API_URL } from "@/lib/env";
 import { ApiError } from "@/lib/errors";
 import { formatMYR } from "@/lib/format";
-import { serverMessage, useI18n, type MessageKey } from "@/lib/i18n";
-import { effectivePrice, isSold, localizedItem, parseImages } from "@/lib/items";
+import { INTL_LOCALE, serverMessage, useI18n, type MessageKey } from "@/lib/i18n";
+import { effectivePrice, isSold, localizedItem, parseImages, savingsForPrice } from "@/lib/items";
+import { queryKeys } from "@/lib/query-keys";
+import type { Item } from "@/lib/types";
 
 interface Message {
   id: string;
@@ -85,9 +88,10 @@ export default function ChatPage({
   const { id } = use(params);
   const itemId = decodeURIComponent(id ?? "");
   const { data: item, isPending: itemPending, isError: itemError, error: itemErrorObj } =
-    useItem(itemId);
+    useItem(itemId, true);
   const { user, loading: authLoading } = useAuth();
   const { locale, t } = useI18n();
+  const queryClient = useQueryClient();
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -98,7 +102,6 @@ export default function ChatPage({
   const [statusLabel, setStatusLabel] = useState("");
   const [errorText, setErrorText] = useState("");
   const [cooldown, setCooldown] = useState(0);
-  const [discountedPrice, setDiscountedPrice] = useState<number | null>(null);
   const [aiEnabled, setAiEnabled] = useState(true);
   const [sellerTyping, setSellerTyping] = useState(false);
   // The buyer of a sold item keeps the chat: the agent still needs their
@@ -121,7 +124,9 @@ export default function ChatPage({
 
   const userId = user?.id ?? null;
   const itemUuid = item?.item_id ?? item?.id ?? itemId;
-  const { buyNow, pending: checkoutPending, error: checkoutError } = useBuyNow(itemUuid);
+  const { buyNow, pending: checkoutPending, error: checkoutError } = useBuyNow(
+    itemUuid, item ? effectivePrice(item) : undefined, itemId,
+  );
 
   const remember = useCallback((content: string) => {
     if (content) renderedContents.current.add(content);
@@ -268,12 +273,12 @@ export default function ChatPage({
     wasSending.current = sending;
   }, [sending]);
 
-  // --- Abort in-flight stream on unmount ----------------------------------
+  // Abort the current stream when the chat's buyer or item changes.
   useEffect(() => {
     return () => {
       streamAbort.current?.abort();
     };
-  }, []);
+  }, [userId, itemUuid]);
 
   const onDraftChange = useCallback(
     (value: string) => {
@@ -327,7 +332,15 @@ export default function ChatPage({
             );
           },
           onStatus: (status) => setStatusLabel(status),
-          onDiscount: (price) => setDiscountedPrice(price),
+          onDiscount: (price) => {
+            if (controller.signal.aborted) return;
+            const queryKey = queryKeys.item(itemId, userId);
+            // The structured discount frame is emitted after the server saves the quote.
+            queryClient.setQueryData<Item>(queryKey, (current) =>
+              current && price > 0 && price < current.price ? { ...current, discounted_price: price } : current,
+            );
+            void queryClient.invalidateQueries({ queryKey });
+          },
           onError: (message) => setErrorText(serverMessage(locale, message, t("chat.errGeneric"))),
           onTurnTimeout: () =>
             setErrorText(t("chat.errTimeout")),
@@ -449,7 +462,9 @@ export default function ChatPage({
   // Sold to someone else: negotiation is closed. Sold to this buyer: the chat
   // stays open for delivery details and order questions.
   const closed = sold && !purchased;
-  const currentPrice = discountedPrice ?? effectivePrice(item);
+  const currentPrice = effectivePrice(item);
+  const savings = sold ? null : savingsForPrice(item.price, currentPrice);
+  const buyNowLabel = t("item.buyNowPrice", { price: formatMYR(currentPrice) });
   const canSend = !sending && cooldown === 0 && draft.trim().length > 0;
   // Show the "thinking" bubble until reply text arrives, or while a tool runs.
   const lastMessage = messages[messages.length - 1];
@@ -486,16 +501,41 @@ export default function ChatPage({
         </div>
         <div className="min-w-0 flex-1 basis-40">
           <h1 className="truncate text-lg font-bold text-ink">{localized.name}</h1>
-          <p className="text-sm text-coffee">
-            {t("chat.listedNegotiating", { price: formatMYR(item.price) })}
-          </p>
+          {!savings && (
+            <p className="text-sm text-coffee">
+              {t("chat.listedNegotiating", { price: formatMYR(item.price) })}
+            </p>
+          )}
         </div>
         <div className="flex w-full items-center justify-between gap-3 sm:block sm:w-auto sm:text-right">
           <div className="hidden items-center gap-1 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-coffee sm:flex sm:justify-end">
             <Tag size={13} aria-hidden="true" />
             {t("chat.currentPrice")}
           </div>
-          <div className="text-lg font-bold text-ink">{formatMYR(currentPrice)}</div>
+          <div aria-live="polite">
+            <div className="flex flex-wrap items-baseline gap-x-2 sm:justify-end">
+              {savings && (
+                <span className="text-sm text-coffee">
+                  <span className="sr-only">{t("chat.publicPrice")}: </span>
+                  <s>{formatMYR(item.price)}</s>
+                </span>
+              )}
+              <strong className={savings ? "text-lg font-bold text-emerald-800" : "text-lg font-bold text-ink"}>
+                <span className="sr-only">{t("chat.currentPrice")}: </span>
+                {formatMYR(currentPrice)}
+              </strong>
+            </div>
+            {savings && (
+              <span className="inline-flex bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">
+                {t("chat.priceSavings", {
+                  amount: formatMYR(savings.amount),
+                  percent: new Intl.NumberFormat(INTL_LOCALE[locale], {
+                    style: "percent", maximumFractionDigits: 1,
+                  }).format(savings.fraction),
+                })}
+              </span>
+            )}
+          </div>
           {!sold && (
             <button
               type="button"
@@ -508,7 +548,7 @@ export default function ChatPage({
               ) : (
                 <CreditCard size={13} aria-hidden="true" />
               )}
-              {checkoutPending ? t("chat.starting") : t("chat.buyNow")}
+              {checkoutPending ? t("chat.starting") : buyNowLabel}
             </button>
           )}
         </div>
@@ -606,7 +646,7 @@ export default function ChatPage({
         </p>
       )}
 
-      {(discountedPrice !== null || sold) && (
+      {sold && (
         <div className="flex flex-wrap items-center justify-between gap-3 border border-coffee bg-sand px-4 py-3">
           <p className="text-sm font-semibold text-ink">
             {purchased
@@ -615,25 +655,8 @@ export default function ChatPage({
                 : orderStatus === "confirmed"
                   ? t("chat.confirmed")
                   : t("chat.bought")
-              : sold
-                ? t("chat.soldClosed")
-                : t("chat.agreedPrice", { price: formatMYR(currentPrice) })}
+              : t("chat.soldClosed")}
           </p>
-          {!sold && (
-            <button
-              type="button"
-              onClick={buyNow}
-              disabled={checkoutPending}
-              className="btn-primary inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold"
-            >
-              {checkoutPending ? (
-                <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-              ) : (
-                <CreditCard size={15} aria-hidden="true" />
-              )}
-              {checkoutPending ? t("chat.starting") : t("item.buyNowPrice", { price: formatMYR(currentPrice) })}
-            </button>
-          )}
         </div>
       )}
 

@@ -8,7 +8,7 @@ import { confirmPayment } from "@/lib/chat";
 import { ApiError } from "@/lib/errors";
 import { serverMessage, useI18n } from "@/lib/i18n";
 
-type Phase = "checking" | "confirmed" | "pending" | "error";
+type Phase = "checking" | "confirmed" | "pending" | "refunded" | "error";
 
 // Stripe redirects here after payment (billing/pay.py and the AI payment
 // link). The Stripe webhook normally fulfils the order; confirm-payment is the
@@ -37,6 +37,10 @@ export default function CheckoutSuccessPage() {
 
     confirmPayment(item, session)
       .then((result) => {
+        if (result.status === "refunded") {
+          setPhase("refunded");
+          return;
+        }
         setPhase(result.status === "pending" ? "pending" : "confirmed");
       })
       .catch((caught) => {
@@ -69,6 +73,13 @@ export default function CheckoutSuccessPage() {
           </p>
           <p className="mt-2 text-sm text-coffee">{t("checkout.nextStep")}</p>
         </>
+      )}
+
+      {phase === "refunded" && (
+        <h1 className="flex items-center gap-2 text-2xl font-bold text-ink">
+          <AlertCircle size={24} aria-hidden="true" />
+          {t("checkout.refunded")}
+        </h1>
       )}
 
       {phase === "error" && (

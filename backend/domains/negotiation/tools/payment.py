@@ -35,6 +35,8 @@ def create_checkout_link(
     """
     user_id = context.get_user_id()
     context_item_id = context.get_item_id()
+    if context.model_commerce_guard.get():
+        return "The server handles checkout after the buyer confirms a current offer."
     logger.info(
         f"create_checkout_link item_id={item_id} agreed_price=RM{agreed_price} "
         f"user_id={user_id} context_item_id={context_item_id}"
@@ -57,11 +59,6 @@ def create_checkout_link(
     if (not item_id or item_id in ["test-item-id", "item_id", "string"]) and context_item_id:
         logger.info(f"create_checkout_link replacing placeholder item_id={item_id!r} with context={context_item_id}")
         item_id = context_item_id
-
-    existing = BillingService.get_pending_payment(user_id, item_id)
-    if existing:
-        logger.info(f"create_checkout_link returning existing pending link for user_id={user_id} item_id={item_id}")
-        return f"A payment link already exists for this item at RM{existing['agreed_price']:.2f}. The price is locked - please complete the payment or say 'cancel' to start over. Link: {existing['payment_url']}"
 
     # Service role is required to read `min_price` (SPEC-036).
     item = CatalogService.get_item_with_floor_price(item_id, supabase_client=connector.admin_supabase)
@@ -110,7 +107,7 @@ Please continue negotiating with the seller for a fair price."""
     except ValueError:
         return "PRICE NOT AUTHORISED: Ask the buyer to confirm a fresh quote."
     allowed = {standing}
-    if messages is None or not buyer_confirms(latest_buyer_text(messages), standing):
+    if messages is None:
         allowed.add(asking_price)
     if agreed not in allowed:
         logger.warning(
@@ -128,6 +125,12 @@ Please continue negotiating with the seller for a fair price."""
 
     try:
         client = stripe_client.get_stripe_client()
+        existing = BillingService.get_pending_payment(user_id, item_id)
+        if existing and positive_myr(existing["agreed_price"]) == agreed:
+            return f"A payment link already exists for this item at RM{agreed:.2f}: {existing['payment_url']}"
+        if existing:
+            client.v1.payment_links.update(existing["payment_link_id"], params={"active": False})
+            BillingService.delete_pending_payment(user_id, item_id, cleanup_stripe=False)
 
         product = client.v1.products.create(
             params={
@@ -160,7 +163,7 @@ Please continue negotiating with the seller for a fair price."""
             }
         )
 
-        BillingService.store_pending_payment(
+        stored = BillingService.store_pending_payment(
             user_id=user_id,
             item_id=item_id,
             agreed_price=agreed_price,
@@ -169,6 +172,10 @@ Please continue negotiating with the seller for a fair price."""
             price_id=price.id,
             payment_url=payment_link.url,
         )
+        if stored is False:
+            client.v1.payment_links.update(payment_link.id, params={"active": False})
+            BillingService.delete_pending_payment(user_id, item_id, cleanup_stripe=False)
+            return "Error saving payment link. Please try again."
 
         logger.info(
             f"create_checkout_link created item_id={item_id} user_id={user_id} "
@@ -210,6 +217,8 @@ def cancel_payment_link(item_id: str) -> str:
 
     if not user_id:
         return "ERROR: Cannot cancel - user not identified."
+    if context.model_commerce_guard.get():
+        return "Ask the buyer to say cancel if they want to cancel their checkout link."
 
     existing = BillingService.get_pending_payment(user_id, target_item_id)
     if not existing:
@@ -250,6 +259,10 @@ def get_saved_shipping_details() -> str:
     user_id = context.get_user_id()
     if not user_id:
         return "ERROR: Cannot look up saved details - the account is not identified."
+    if context.model_commerce_guard.get() and not BillingService.verified_order_for_item(
+        user_id, context.get_item_id()
+    ):
+        return "Payment has not been verified for this item. Delivery details are not needed yet."
     saved = IdentityService.get_shipping_profile(user_id) or {}
     fields = {
         "Name": saved.get("recipient_name"),
@@ -318,6 +331,10 @@ def collect_shipping_info(
 
     if not any([recipient_name, phone, address]):
         return "ERROR: No shipping details were provided. Ask the buyer for their name, phone, or address."
+    if context.model_commerce_guard.get():
+        verified = BillingService.verified_order_for_item(user_id, context.get_item_id())
+        if not verified or str(verified["id"]) != order_id:
+            return "Payment has not been verified for this order. Delivery details were not saved."
 
     try:
         # SPEC-078: merge partial updates against existing buyer-scoped order fields.

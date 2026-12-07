@@ -82,6 +82,8 @@ def evaluate_offer(
     Returns:
         Recommendation on whether to accept, counter, or reject the offer
     """
+    if context.model_commerce_guard.get():
+        return "The server handles offers. Ask the buyer to send a clear price offer."
     try:
         offer = positive_myr(offered_price)
     except ValueError:

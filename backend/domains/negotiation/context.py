@@ -68,6 +68,7 @@ pending_discount = _TurnSignal("discount")
 # explains, and put it on the buyer's chat channel mid-stream — where a push
 # into `useChat`'s message list makes the SDK render the whole reply twice.
 pending_handoff = _TurnSignal("handoff")
+model_commerce_guard = _TurnSignal("model_commerce_guard")
 
 
 def new_turn():

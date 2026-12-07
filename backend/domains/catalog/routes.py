@@ -1,7 +1,7 @@
 import asyncio
 import json
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 
 from core import bus
 from domains.catalog.items import (
@@ -59,7 +59,7 @@ def _to_public(row: dict) -> dict:
     return out
 
 
-def _apply_discount(item: dict, user_id: str | None) -> dict:
+def _apply_discount(item: dict, user_id: str | None, *, validate_quote: bool = False) -> dict:
     """If the user has an active negotiated offer lower than the listed price,
     attach `discounted_price`. The resolution itself lives in
     `payment.pricing.active_negotiated_price` (SPEC-047) so this and the
@@ -73,7 +73,9 @@ def _apply_discount(item: dict, user_id: str | None) -> dict:
     # Catalog sits below billing and must not name it (SPEC-097): it asks for
     # the fact it needs. With no provider registered the answer is None and the
     # storefront simply renders the list price.
-    discount = bus.ask("billing.active_negotiated_price", None, user_id=user_id, item_id=item_id)
+    discount = bus.ask(
+        "billing.active_negotiated_price", None, user_id=user_id, item_id=item_id, validate_quote=validate_quote
+    )
     price = item.get("price")
     if discount is not None and price is not None and discount < float(price):
         item["discounted_price"] = discount
@@ -117,7 +119,7 @@ async def get_featured(request: Request, limit: int = Query(default=6, ge=1, le=
 
 
 @router.get("/{item_id}")
-async def get_item_by_id(item_id: str, request: Request) -> dict:
+async def get_item_by_id(item_id: str, request: Request, response: Response) -> dict:
     """
     Get a specific item by ID.
 
@@ -127,7 +129,7 @@ async def get_item_by_id(item_id: str, request: Request) -> dict:
 
     try:
         # Soft-deleted items are hidden from the public storefront (treated as 404).
-        response = await asyncio.to_thread(
+        result = await asyncio.to_thread(
             lambda: (
                 user_supabase.table("items")
                 .select(PUBLIC_ITEM_SELECT)
@@ -142,9 +144,10 @@ async def get_item_by_id(item_id: str, request: Request) -> dict:
             status_code=status.HTTP_404_NOT_FOUND, detail=f"Item with id '{item_id}' not found"
         ) from None
 
-    if response.data and len(response.data) > 0:
+    if result.data and len(result.data) > 0:
         user_id = await get_optional_user_id(request)
-        row = response.data[0]
-        return await asyncio.to_thread(lambda: _apply_discount(_to_public(row), user_id))
+        row = result.data[0]
+        response.headers["Cache-Control"] = "private, no-store"
+        return await asyncio.to_thread(lambda: _apply_discount(_to_public(row), user_id, validate_quote=True))
 
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Item with id '{item_id}' not found")

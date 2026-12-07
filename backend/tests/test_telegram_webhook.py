@@ -495,7 +495,7 @@ async def test_day2_day3_buttons_send_placeholder(client, mock_send, mock_seller
         },
     )
     texts = " ".join(str(c.args) for c in mock_send.await_args_list)
-    assert "Your listings" in texts  # real status output, no placeholder
+    assert "📋 Your Listings (1)" in texts  # real status output, no placeholder
 
 
 # ---------------------------------------------------------------------------

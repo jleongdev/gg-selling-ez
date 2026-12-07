@@ -66,10 +66,10 @@ export function sendTyping(userId: string): Promise<void> {
 }
 
 // POST /payment/checkout — returns the hosted Stripe URL.
-export function startCheckout(itemId: string): Promise<{ checkout_url: string }> {
+export function startCheckout(itemId: string, expectedAmountSen?: number): Promise<{ checkout_url: string }> {
   return api<{ checkout_url: string }>("/payment/checkout", {
     method: "POST",
-    body: { item_id: itemId },
+    body: { item_id: itemId, expected_amount_sen: expectedAmountSen },
   });
 }
 

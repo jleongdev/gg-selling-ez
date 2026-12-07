@@ -39,7 +39,7 @@ def check_user_orders(query: str = "") -> str:
         query: Optional specific question or filter.
     """
     # Request-scoped context (set by bot.chat per request)
-    from domains.negotiation.context import get_user_id
+    from domains.negotiation.context import get_item_id, get_user_id, model_commerce_guard
 
     user_id = get_user_id()
 
@@ -50,6 +50,9 @@ def check_user_orders(query: str = "") -> str:
         # Fetch orders from the 'orders' table (which links items to buyer_id)
         # We also want to know if they provided info, so checking status is crucial.
         orders = BillingService.list_orders_for_buyer(user_id)
+        if model_commerce_guard.get():
+            verified = BillingService.verified_order_for_item(user_id, get_item_id())
+            orders = [order for order in orders if verified and order.get("id") == verified["id"]]
         if not orders:
             return "Records show you haven't purchased any items from our store yet."
 

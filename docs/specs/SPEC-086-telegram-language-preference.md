@@ -142,9 +142,8 @@ before; (L) items await live verification.
       accessories from captions are captured as structured seller facts,
       merged into the canonical description, preserved across edits, and
       available to questions and valuation reasoning.
-- [x] (A) BUG-004: market valuation display distinguishes heuristic
-      estimates from live search evidence, and the reasoning explains how
-      seller facts were considered. Recommendations stay advisory.
+- [x] (A) BUG-004: Show market values as estimates. Mark unavailable estimates explicitly.
+      Keep valuation sources internal and recommendations advisory.
 - [x] (A) BUG-005/007: questions are classified and answered directly from
       the draft and seller facts without mutating the draft or regenerating
       the description (revision unchanged).
@@ -213,8 +212,14 @@ before; (L) items await live verification.
 - Keep English in the item columns. Keep Chinese and Bahasa Melayu in the storefront translations.
 
 - See SPEC-054 for buyer negotiation and checkout after Telegram publication.
+- Use the latest buyer-specific quote for storefront pricing and both checkout paths.
+- Refund a completed stale checkout before marking the item sold. Keep valid payment retries idempotent.
+- Route buyer offers and confirmations through server pricing before invoking the model.
+- Issue or reuse checkout only for the current authorized quote. Read paid and shipped status from verified orders.
 - BUG-027: Use the configured storefront host and port in Telegram publication links.
-- Send loopback listing URLs as plain text. Keep the public listing button for deployed storefronts.
+- Use localized links in publication, listing menus, and seller answers. Keep the public listing button for deployed storefronts.
+- Use a development-only loopback redirect for `localhost` links. Open the listing on its configured port and cookie host.
+- Show the configured development URL on its own line for copying.
 
 # Implementation Status
 

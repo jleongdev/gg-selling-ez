@@ -28,6 +28,7 @@ async def send_message(
     text: str,
     reply_markup: dict | None = None,
     parse_mode: str | None = None,
+    disable_web_page_preview: bool = False,
 ) -> dict:
     """Send a text message. Optionally attach inline keyboard markup, and
     `parse_mode="HTML"` for links."""
@@ -36,6 +37,8 @@ async def send_message(
     payload: dict = {"chat_id": chat_id, "text": text}
     if parse_mode:
         payload["parse_mode"] = parse_mode
+    if disable_web_page_preview:
+        payload["link_preview_options"] = {"is_disabled": True}
     if reply_markup is not None:
         payload["reply_markup"] = reply_markup
     async with httpx2.AsyncClient(timeout=_TIMEOUT) as client:

@@ -337,15 +337,21 @@ def test_build_messages_with_empty_files_list_is_treated_as_no_files(fake_memory
 
 
 async def test_chat_returns_extracted_text_and_persists_messages(fake_memory, monkeypatch):
-    fake_agent = FakeAgent(ainvoke_result={"messages": [SimpleNamespace(content="Sure, RM50 works!")]})
+    fake_agent = FakeAgent(ainvoke_result={"messages": [SimpleNamespace(content="You can browse the listings.")]})
     monkeypatch.setattr(bot, "_get_customer_agent", lambda: fake_agent)
 
-    result = await bot.chat("user-1", "can you do RM50?")
+    result = await bot.chat("user-1", "Can I browse the shop?")
 
-    assert result == "Sure, RM50 works!"
-    fake_memory.add_message.assert_any_call("user-1", "human", "can you do RM50?", None, source="human")
-    fake_memory.add_message.assert_any_call("user-1", "ai", "Sure, RM50 works!", None, "ai", [])
-    assert fake_agent.ainvoke_calls[0]["messages"][-1].content == "can you do RM50?"
+    assert result == "You can browse the listings."
+    fake_memory.add_message.assert_any_call("user-1", "human", "Can I browse the shop?", None, source="human")
+    fake_memory.add_message.assert_any_call("user-1", "ai", result, None, "ai", [])
+    assert fake_agent.ainvoke_calls[0]["messages"][-1].content == "Can I browse the shop?"
+
+
+async def test_chat_requires_an_item_before_confirming_an_offer(fake_memory):
+    result = await bot.chat("user-1", "can you do RM50?")
+    assert result == "Open a listing before making an offer or requesting checkout."
+    fake_memory.add_message.assert_any_call("user-1", "ai", result, None, "ai", [])
 
 
 async def test_chat_extracts_text_from_list_of_content_blocks(fake_memory, monkeypatch):

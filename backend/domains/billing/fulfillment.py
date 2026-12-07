@@ -24,7 +24,10 @@ from core import bus
 from core.broadcast import broadcast_to_chat
 from core.connector import admin_supabase
 from core.logger import logger
+from core.money import positive_myr
 from core.stripe_client import get_stripe_client
+from domains.billing.payment_state import get_pending_payment
+from domains.billing.pricing import active_negotiated_price, valid_negotiated_price
 
 # Postgres SQLSTATE for unique_violation. This is the idempotency anchor for the
 # whole payment webhook: orders.stripe_payment_id is UNIQUE, so a duplicate
@@ -319,6 +322,9 @@ def fulfill_purchase(
     amount: float,
     item_name: str = "Item",
     buyer_email: str = None,
+    *,
+    check_current_price: bool = False,
+    checkout_link_id: str | None = None,
 ) -> dict:
     """
     Idempotently + atomically fulfil a paid purchase. Safe to call any number of
@@ -372,6 +378,26 @@ def fulfill_purchase(
     # partial failure (a previous attempt that created the order but died here).
     from domains.catalog import CatalogService
 
+    if check_current_price:
+        item = CatalogService.get_item_with_floor_price(item_id, supabase_client=admin_supabase)
+        if item is None:
+            return {"status": "error", "error": "checkout_price_unavailable", "order_id": order_id}
+        # A sold item goes through the existing duplicate and refund handling.
+        # A replay of the winning payment must survive quote and link expiry.
+        if item.get("status") == "available":
+            try:
+                listed, floor = CatalogService.price_limits(item)
+                quote = valid_negotiated_price(active_negotiated_price(user_id, item_id, strict=True), listed, floor)
+                current = listed if quote is None else quote
+                pending = get_pending_payment(user_id, item_id) if checkout_link_id else None
+                current_link = not checkout_link_id or (pending or {}).get("payment_link_id") == checkout_link_id
+                stale = not (current_link and floor <= current <= listed and positive_myr(amount) == current)
+            except Exception:
+                logger.exception("Could not verify current checkout price for order %s", order_id)
+                return {"status": "error", "error": "checkout_price_unavailable", "order_id": order_id}
+            if stale:
+                return _refund_order(payment_intent, order_id, user_id, stale_checkout=True)
+
     won, item_row = CatalogService.claim_item_as_sold(item_id, user_id, supabase_client=admin_supabase)
     if won:
         # We performed the transition — run the one-time side effects.
@@ -406,6 +432,10 @@ def fulfill_purchase(
 
     # Lost the race to a different buyer (or item gone). Refund this payment.
     logger.warning(f"Item {item_id} went to another buyer — refunding {payment_intent}")
+    return _refund_order(payment_intent, order_id, user_id)
+
+
+def _refund_order(payment_intent, order_id, user_id, *, stale_checkout=False):
     refunded = _refund(payment_intent, reason="duplicate")
 
     if not refunded:
@@ -424,6 +454,9 @@ def fulfill_purchase(
         admin_supabase.table("orders").update({"status": "refunded"}).eq("id", order_id).execute()
     except Exception as e:
         logger.warning(f"Could not mark losing order refunded: {e}")
+    if stale_checkout:
+        broadcast_to_chat(user_id, "This checkout price expired. You have been fully refunded.", role="ai", source="ai")
+        return {"status": "stale_checkout", "refunded": True, "order_id": order_id}
     broadcast_to_chat(
         user_id,
         "😔 Sorry — that item was bought by someone else moments before your payment. "

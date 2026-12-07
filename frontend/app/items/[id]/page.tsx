@@ -42,7 +42,7 @@ function ItemDetail({ item }: ItemDetailProps) {
     item.discounted_price !== null &&
     item.discounted_price < item.price;
   const sold = isSold(item);
-  const { buyNow, pending, error } = useBuyNow(item.item_id ?? item.id);
+  const { buyNow, pending, error } = useBuyNow(item.item_id ?? item.id, price);
 
   return (
     <div className="flex flex-col gap-4">

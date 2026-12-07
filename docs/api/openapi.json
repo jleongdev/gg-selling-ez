@@ -2398,6 +2398,18 @@
               }
             ],
             "title": "User Id"
+          },
+          "expected_amount_sen": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Amount Sen"
           }
         },
         "type": "object",

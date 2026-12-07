@@ -26,6 +26,8 @@ E2E testing on dev and prod found these defects:
 - With an item in context, the guard keeps only that item's issued link.
 - A Stripe link in chat renders as a "Deal agreed" card with a "Buy now · RM X" button.
 - The product page and chat header show a Buy now button. It charges the negotiated price when one exists.
+- Show the public price, authorized discount, and savings in chat. Use the buyer's server-side quote after reload.
+- Compare the displayed price with the current server price before opening checkout. Request confirmation again if the price changed.
 - `/checkout/success` confirms through `POST /payment/confirm-payment`. `/checkout/cancel` exists.
 - A registered seller at `menu`, `done`, `published`, or no state gets an AI answer and the menu buttons.
 - The bot webhook points to `https://api.gg-selling-ez.app/webhooks/telegram` with the prod secret.

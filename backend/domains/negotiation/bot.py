@@ -17,6 +17,7 @@ from langgraph.prebuilt import create_react_agent
 
 from core.logger import logger
 
+from .commerce_turn import commerce_reply, guard_model_reply
 from .config import (
     AGENT_HISTORY_TURNS,
     AGENT_TOOL_RESULT_MAX_CHARS,
@@ -27,11 +28,13 @@ from .config import (
 from .context import (
     get_user_id,
     get_user_language,
+    model_commerce_guard,
     pending_handoff,
     set_context,
 )
 from .knowledge import item_knowledge_card, turn_needs_vision
-from .link_guard import sanitize_negotiation_contradictions, sanitize_payment_links, split_safe_prefix
+from .language import conversation_language
+from .link_guard import sanitize_negotiation_contradictions, sanitize_payment_links
 from .llm_factory import ProviderInfo, current_provider, get_chat_model, llm_session
 from .memory import ConversationMemory
 from .shipping_confirm import apply_saved_shipping_on_yes
@@ -206,10 +209,10 @@ You have direct access to domain tools to assist buyers:
 
 YOUR ROLE:
 - Talk to the user in your persona (gg-selling-ez).
-- Negotiate prices using `evaluate_offer` and your judgment.
+- The server handles offers, buyer confirmations, and checkout for the selected item. Do not improvise prices or payment status.
 - If the user asks about availability/items -> Use catalog search and lookup tools directly.
 - If the user asks about past orders or you need to check if they bought something -> Use `check_user_orders`.
-- If the deal is struck and price agreed upon -> Call `create_checkout_link`.
+- For payment or shipment status, report only facts returned by the order tools.
 - After purchase, call `get_saved_shipping_details` before asking for any delivery detail. If details are saved, show them and ask the buyer to confirm. When the buyer confirms ("yes", "correct", "ok"), call `collect_shipping_info` with those saved values. If the buyer gives different details, save what they gave.
 - If the user provides shipping details after purchase -> Call `collect_shipping_info`.
 - If the user asks to speak with a human, wants COD / a meet-up, or you cannot resolve an inquiry -> Call `transfer_to_human`.
@@ -521,9 +524,15 @@ async def chat(
     set_context(user_id=user_id, item_id=item_id, language=language)
 
     logger.info(f"Customer Agent processing message for user {user_id} (lang={language or 'en'})...")
+    reply_lang = conversation_language(message, history, language or get_user_language())
+    reply = await asyncio.to_thread(commerce_reply, user_id, item_id, message, reply_lang)
+    if reply is not None:
+        await _persist_stream(user_id, item_id, [reply], {}, {})
+        return reply
+    model_commerce_guard.set(bool(item_id))
     async with llm_session() as provider:
         logger.info(f"Turn served by {provider.provider} ({provider.model})")
-        note = await asyncio.to_thread(apply_saved_shipping_on_yes, user_id, item_id, message)
+        note = None if item_id else await asyncio.to_thread(apply_saved_shipping_on_yes, user_id, item_id, message)
         messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history, note)
         result = await _get_customer_agent().ainvoke({"messages": messages})
         agent_response = _extract_text_from_content(result["messages"][-1].content)
@@ -534,6 +543,7 @@ async def chat(
     agent_response = sanitize_negotiation_contradictions(
         agent_response, _authorized_negotiated_price(user_id, item_id), item_id
     )
+    agent_response = await asyncio.to_thread(guard_model_reply, agent_response, user_id, item_id, reply_lang)
 
     # Save agent response, with the tools it called (SPEC-087) so the next turn's
     # transcript shows the call rather than just its conclusion.
@@ -652,11 +662,16 @@ async def chat_stream(
     set_context(user_id=user_id, item_id=item_id, language=language)
 
     logger.info(f"Customer Agent streaming response for user {user_id} (lang={language or 'en'})...")
+    reply_lang = conversation_language(message, history, language or get_user_language())
+    reply = await asyncio.to_thread(commerce_reply, user_id, item_id, message, reply_lang)
+    if reply is not None:
+        await _persist_stream(user_id, item_id, [reply], {}, {})
+        yield reply
+        return
+    model_commerce_guard.set(bool(item_id))
 
-    collected = []
-    # Text withheld mid-stream because it may be the start of a payment link
-    # (SPEC-088); flushed, validated, once the link closes or the stream ends.
-    link_buffer = ""
+    # Hold model text until whole claims can be checked across token boundaries.
+    model_chunks = []
     # SPEC-087. The trace has to be assembled from the stream: `astream` hands
     # over tool-call fragments (name and id first, args in pieces) and, later,
     # the ToolMessage carrying the result. Keyed by call id so the two halves
@@ -669,7 +684,7 @@ async def chat_stream(
         # attribution chip while the answer is still generating.
         yield {"provider": provider.as_metadata()}
 
-        note = await asyncio.to_thread(apply_saved_shipping_on_yes, user_id, item_id, message)
+        note = None if item_id else await asyncio.to_thread(apply_saved_shipping_on_yes, user_id, item_id, message)
         messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history, note)
         async for chunk, _metadata in _get_customer_agent().astream({"messages": messages}, stream_mode="messages"):
             # A tool's result is not forwarded to the buyer, but it is half of
@@ -704,27 +719,13 @@ async def chat_stream(
 
             text = _extract_text_from_content(chunk.content)
             if text:
-                # SPEC-088. A link cannot be judged until its URL is complete,
-                # and text cannot be unsent — so everything from an unclosed `[`
-                # is held back, then validated before it goes out.
-                link_buffer += text
-                safe, link_buffer = split_safe_prefix(link_buffer)
-                if safe:
-                    safe = sanitize_payment_links(safe, user_id, item_id)
-                    safe = sanitize_negotiation_contradictions(
-                        safe,
-                        _authorized_negotiated_price(user_id, item_id),
-                        item_id,
-                    )
-                    collected.append(safe)
-                    yield safe
+                model_chunks.append(text)
 
-    # Anything still held back was never closed — judge it and let it go.
-    if link_buffer:
-        tail = sanitize_payment_links(link_buffer, user_id, item_id)
-        tail = sanitize_negotiation_contradictions(tail, _authorized_negotiated_price(user_id, item_id), item_id)
-        if tail:
-            collected.append(tail)
-            yield tail
-
-    await _persist_stream(user_id, item_id, collected, streamed_calls, streamed_results)
+    raw = "".join(model_chunks)
+    guarded = await asyncio.to_thread(guard_model_reply, raw, user_id, item_id, reply_lang)
+    safe = sanitize_payment_links(guarded, user_id, item_id)
+    safe = sanitize_negotiation_contradictions(safe, _authorized_negotiated_price(user_id, item_id), item_id)
+    await _persist_stream(user_id, item_id, [safe], streamed_calls, streamed_results)
+    for chunk in model_chunks if safe == raw else [safe]:
+        if chunk:
+            yield chunk

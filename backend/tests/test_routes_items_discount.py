@@ -21,6 +21,8 @@ async def test_get_item_with_discounted_price(client, monkeypatch):
         make_supabase_result([fake_item])
     )
     monkeypatch.setattr("core.connector.user_supabase", fake_sb)
+    private_item = {**fake_item, "min_price": 140.0}
+    monkeypatch.setattr("domains.catalog.CatalogService.get_live_item_with_floor_price", lambda _id: private_item)
 
     # Set user token and negotiated price in Redis
     user_id = "user-nego-1"
@@ -40,6 +42,12 @@ async def test_get_item_with_discounted_price(client, monkeypatch):
     data2 = res2.json()
     assert data2["price"] == 200.0
     assert "discounted_price" not in data2
+
+    # A seller floor change invalidates the buyer's cached quote on the next read.
+    private_item["min_price"] = 160.0
+    res3 = await client.get("/items/item-discount-1", headers={"Authorization": "Bearer tok-1"})
+    assert "discounted_price" not in res3.json()
+    assert "min_price" not in res3.json()
 
 
 @pytest.mark.asyncio

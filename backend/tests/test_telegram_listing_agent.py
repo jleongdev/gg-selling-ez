@@ -1622,7 +1622,7 @@ async def test_market_valuation_display_uses_real_schema(
     the actual market_service schema (min/max/average/suggested)."""
     await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
     texts = _texts(mock_send)
-    assert "RM800.00 - RM1200.00" in texts  # honest range from market_data
+    assert "Estimated market value: RM800.00 – RM1200.00" in texts
     # Approve → the min-price prompt carries the recommendation.
     mock_llm.ainvoke.return_value = _llm_json({"intent": "approve"})
     mock_send.reset_mock()
@@ -1990,8 +1990,32 @@ async def test_translation_recovery_button_triggers_regen(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("port", [3000, 3001])
-async def test_localhost_url_sends_plain_text_without_url_button(
+@pytest.fixture(params=["http://localhost:3000", "http://localhost:3001", "https://shop.example"])
+def storefront_link_base(request, monkeypatch):
+    base = request.param
+    monkeypatch.setattr("domains.webhooks.telegram_listing.FRONTEND_URL", base)
+    return base
+
+
+@pytest.fixture(params=[("en", "View Listing"), ("zh", "查看商品"), ("ms", "Lihat Penyenaraian")])
+def storefront_link_language(request):
+    return request.param
+
+
+def _assert_storefront_link(message, base, label, item_id):
+    assert message.kwargs["parse_mode"] == "HTML"
+    path = f"/items/{item_id}"
+    local = "localhost" in base
+    canonical = f"{base}{path}"
+    href = f"{base.replace('localhost', '127.0.0.1')}{path}/telegram" if local else canonical
+    text = message.args[1]
+    assert f'<a href="{href}">{label}</a>' in text
+    if local:
+        assert canonical in text.splitlines()
+    return canonical
+
+
+async def test_publication_link_is_clickable_and_has_the_correct_buttons(
     client,
     mock_send,
     mock_seller_service,
@@ -2003,46 +2027,25 @@ async def test_localhost_url_sends_plain_text_without_url_button(
     mock_process_upload,
     mock_llm,
     mock_create_item,
-    monkeypatch,
-    port,
+    storefront_link_base,
+    storefront_link_language,
 ):
-    """Bug 1: Telegram rejects inline URL buttons on localhost. Dev FRONTEND_URL
-    must send the plain-text URL, keep Create Another Listing, and never
-    include a View Listing URL button."""
-    frontend_url = f"http://localhost:{port}"
-    monkeypatch.setattr("domains.webhooks.telegram_listing.FRONTEND_URL", frontend_url)
+    lang, label = storefront_link_language
+    mock_seller_service.get_telegram_seller.return_value["preferred_language"] = lang
     await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
     state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
     message = mock_send.await_args
-    assert message.args[1].splitlines()[-1] == f"{frontend_url}/items/{state['item_id']}"
-    assert "127.0.0.1" not in message.args[1]
-    assert "<a " not in message.args[1]
-    assert message.kwargs.get("parse_mode") is None
-    markup_str = str(mock_send.await_args_list[-1].kwargs.get("reply_markup"))
-    assert "View Listing" not in markup_str
-    assert "Create Another Listing" in markup_str
-    assert state["step"] == "published"  # success state preserved
-
-
-async def test_public_url_keeps_view_listing_button(
-    client,
-    mock_send,
-    mock_seller_service,
-    mock_catalog_service,
-    registered_state,
-    mock_pipeline,
-    mock_media_store,
-    mock_file_api,
-    mock_process_upload,
-    mock_llm,
-    mock_create_item,
-    monkeypatch,
-):
-    monkeypatch.setattr("domains.webhooks.telegram_listing.FRONTEND_URL", "https://shop.example")
-    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send)
-    markup_str = str(mock_send.await_args_list[-1].kwargs.get("reply_markup"))
-    assert "View Listing" in markup_str
-    assert "Create Another Listing" in markup_str
+    canonical = _assert_storefront_link(message, storefront_link_base, label, state["item_id"])
+    assert message.args[1].endswith(canonical if "localhost" in storefront_link_base else "</a>")
+    assert message.args[1].startswith("✅")  # localized success heading
+    assert message.kwargs.get("disable_web_page_preview") is True  # no link preview
+    rows = message.kwargs["reply_markup"]["inline_keyboard"]
+    assert rows[-1][0]["callback_data"] == "menu:create"
+    if "localhost" in storefront_link_base:
+        assert len(rows) == 1
+    else:
+        assert rows[0] == [{"text": label, "url": canonical}]
+    assert state["step"] == "published"
 
 
 async def test_confirmation_recovery_does_not_reinsert(
@@ -2185,16 +2188,100 @@ async def _callback(client, update_id, data, chat_id=9900):
 
 
 async def test_check_status_lists_items_with_urls(
-    client, mock_send, mock_seller_service, seller_with_items, monkeypatch
+    client, mock_send, mock_seller_service, seller_with_items, storefront_link_base, storefront_link_language
 ):
-    monkeypatch.setattr("domains.webhooks.telegram_listing.FRONTEND_URL", "https://shop.example")
+    lang, label = storefront_link_language
+    mock_seller_service.get_telegram_seller.return_value["preferred_language"] = lang
+    seller_with_items.list_items_by_seller.return_value[0]["name"] = "Guitar <em> & Amp"
     await _menu(client)
     mock_send.reset_mock()
     await _callback(client, 2, "menu:status")
     texts = _texts(mock_send)
-    assert "Guitar" in texts and "Lamp" in texts
-    assert "https://shop.example/items/item-a" in texts
-    assert "available" in texts.lower()
+    assert "Guitar &lt;em&gt; &amp; Amp" in texts and "Lamp" in texts
+    for item_id in ("item-a", "item-b"):
+        _assert_storefront_link(mock_send.await_args, storefront_link_base, label, item_id)
+    if lang == "en":
+        assert "available" in texts.lower()
+
+
+# ---------------------------------------------------------------------------
+# Check Status presentation: localized 📋 header, emoji status, bold names,
+# 2-decimal prices, per-item hyperlinks, separators (en / zh / ms).
+# ---------------------------------------------------------------------------
+_LISTINGS_HEADERS = {"en": "📋 Your Listings (2)", "zh": "📋 我的商品列表 (2)", "ms": "📋 Senarai Produk Anda (2)"}
+_PRICE_LABELS = {"en": "💰 Price", "zh": "💰 售价", "ms": "💰 Harga"}
+_STATUS_LABELS = {"en": "🟢 Status: Available", "zh": "🟢 状态: 可购买", "ms": "🟢 Status: Tersedia"}
+_SOLD_LABELS = {"en": "✅ Status: Sold", "zh": "✅ 状态: 已售出", "ms": "✅ Status: Terjual"}
+_LINK_LABELS = {"en": "View Listing", "zh": "查看商品", "ms": "Lihat Penyenaraian"}
+
+
+async def _open_check_status(client, mock_send, mock_seller_service, seller_with_items, lang, items):
+    mock_seller_service.get_telegram_seller.return_value["preferred_language"] = lang
+    seller_with_items.list_items_by_seller.return_value = items
+    await _menu(client)
+    mock_send.reset_mock()
+    await _callback(client, 2, "menu:status")
+    return mock_send.await_args.args[1]
+
+
+@pytest.mark.parametrize("lang", ["en", "zh", "ms"])
+async def test_check_status_multiple_listings_formatted(
+    client, mock_send, mock_seller_service, seller_with_items, storefront_link_base, lang
+):
+    """Two listings: header count, bold escaped names, RM2dp prices, one
+    hyperlink per unique item id, separators between listings."""
+    text = await _open_check_status(
+        client,
+        mock_send,
+        mock_seller_service,
+        seller_with_items,
+        lang,
+        [
+            {"id": "item-a", "name": "Guitar <em> & Amp", "price": 800, "status": "available"},
+            {"id": "item-b", "name": "Lamp", "price": 45, "status": "sold", "min_price": 999},
+        ],
+    )
+    assert _LISTINGS_HEADERS[lang] in text
+    assert mock_send.await_args.kwargs["parse_mode"] == "HTML"
+    assert "<b>Guitar &lt;em&gt; &amp; Amp</b>" in text
+    assert "<b>Lamp</b>" in text
+    assert "RM800.00" in text and "RM45.00" in text
+    assert _PRICE_LABELS[lang] in text
+    assert _STATUS_LABELS[lang] in text
+    assert _SOLD_LABELS[lang] in text
+    assert "━━━━━━━━━━━━━━" in text
+    base = storefront_link_base.rstrip("/")
+    for item_id in ("item-a", "item-b"):
+        href = base.replace("localhost", "127.0.0.1") + f"/items/{item_id}/telegram"
+        if "localhost" not in base:
+            href = f"{base}/items/{item_id}"
+        assert f'<a href="{href}">{_LINK_LABELS[lang]}</a>' in text
+        if "localhost" in base:
+            assert f"{base}/items/{item_id}" in text  # copyable fallback
+    assert "999" not in text and "min_price" not in text  # floor never leaks
+
+
+@pytest.mark.parametrize("lang", ["en", "zh", "ms"])
+async def test_check_status_single_listing_formatted(
+    client, mock_send, mock_seller_service, seller_with_items, storefront_link_base, lang
+):
+    text = await _open_check_status(
+        client,
+        mock_send,
+        mock_seller_service,
+        seller_with_items,
+        lang,
+        [{"id": "item-a", "name": "Guitar", "price": "800.5", "status": "available"}],
+    )
+    assert _LISTINGS_HEADERS[lang].replace("(2)", "(1)") in text
+    assert "RM800.50" in text
+    assert "━━━━━━━━━━━━━━" not in text  # no separator for a single listing
+
+
+@pytest.mark.parametrize("lang", ["en", "zh", "ms"])
+async def test_check_status_zero_listings_localized(client, mock_send, mock_seller_service, seller_with_items, lang):
+    text = await _open_check_status(client, mock_send, mock_seller_service, seller_with_items, lang, [])
+    assert "📋" not in text and "<b>" not in text
 
 
 async def test_check_status_min_price_never_shown(client, mock_send, mock_seller_service, seller_with_items):
@@ -2389,10 +2476,19 @@ async def test_management_state_isolated_per_chat(
 
 
 async def test_edit_success_shows_fresh_listings_with_count_and_urls(
-    client, mock_send, mock_seller_service, seller_with_items, mock_update_item, mock_llm
+    client,
+    mock_send,
+    mock_seller_service,
+    seller_with_items,
+    mock_update_item,
+    mock_llm,
+    storefront_link_base,
+    storefront_link_language,
 ):
     """After a successful edit the bot re-fetches the seller's listings from
     the database and shows the updated count, name, price, status and URL."""
+    lang, label = storefront_link_language
+    mock_seller_service.get_telegram_seller.return_value["preferred_language"] = lang
     await _menu(client)
     await _callback(client, 2, "menu:edit")
     await _text(client, 3, 9900, "1", from_={"id": 9900})
@@ -2410,22 +2506,34 @@ async def test_edit_success_shows_fresh_listings_with_count_and_urls(
     await _callback(client, 6, "mgmt:confirm_edit")
     mock_update_item.assert_called_once()
     texts = _texts(mock_send)
-    assert "You now have 3 listing(s)" in texts
+    if lang == "en":
+        assert "You now have 3 listing(s)" in texts
     assert "Fan" in texts and "RM60.00" in texts
+    for item_id in ("item-a", "item-b", "item-c"):
+        _assert_storefront_link(mock_send.await_args, storefront_link_base, label, item_id)
     markup_str = str(mock_send.await_args_list[-1].kwargs.get("reply_markup"))
-    assert "Edit Listing" in markup_str
-    assert "Delete Another Listing" in markup_str
-    assert "Back to Main Menu" in markup_str
+    assert "menu:edit" in markup_str
+    assert "menu:delete" in markup_str
+    assert "mgmt:back_to_menu" in markup_str
 
 
 async def test_delete_success_shows_remaining_listings_excluding_deleted(
-    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item, item_orders
+    client,
+    mock_send,
+    mock_seller_service,
+    seller_with_items,
+    mock_delete_item,
+    item_orders,
+    storefront_link_base,
+    storefront_link_language,
 ):
     """After deletion the fresh fetch excludes the deleted listing and shows
     the updated count; the DB read happens AFTER the delete commit."""
     # Call order: 1) /start menu (2 items), 2) delete picker (Guitar),
     # 3) fresh read after deletion (Guitar remains; Lamp never existed in
     # this scenario). The delete commits before the fresh read.
+    lang, label = storefront_link_language
+    mock_seller_service.get_telegram_seller.return_value["preferred_language"] = lang
     seller_with_items.list_items_by_seller.side_effect = [
         [
             {"id": "item-b", "name": "Lamp", "price": 45, "status": "available"},
@@ -2444,9 +2552,12 @@ async def test_delete_success_shows_remaining_listings_excluding_deleted(
     # call 2 = picker before the delete, call 3 = fresh fetch after it).
     assert seller_with_items.list_items_by_seller.call_count == 3
     texts = _texts(mock_send)
-    assert "You now have 1 listing(s)" in texts
+    if lang == "en":
+        assert "You now have 1 listing(s)" in texts
     assert "Guitar" in texts  # the fresh read reflects the DB, not the picker snapshot
     assert "Lamp" not in texts  # the deleted listing is excluded from the fresh read
+    _assert_storefront_link(mock_send.await_args, storefront_link_base, label, "item-a")
+    assert "/items/item-b" not in texts
     # The fresh read ran after the delete commit.
     assert mock_delete_item.called
 
@@ -2650,6 +2761,55 @@ def _llm_text(text: str):
     msg = MagicMock()
     msg.content = text
     return msg
+
+
+async def test_seller_question_links_only_owned_items(
+    client, mock_send, mock_seller_service, seller_with_items, mock_llm, storefront_link_base, storefront_link_language
+):
+    lang, label = storefront_link_language
+    mock_seller_service.get_telegram_seller.return_value["preferred_language"] = lang
+    await _menu(client)
+    mock_llm.ainvoke.return_value = _llm_text(
+        f"<tag> &ampersand 商品{storefront_link_base}/items/item-a！\n"
+        f"Lamp: {storefront_link_base}/items/item-b!\n"
+        f"Wrong: {storefront_link_base}/items/item-a-foreign!"
+    )
+    await _text(client, 9, 9900, "Can I have the links?")
+    message = mock_send.await_args
+    _assert_storefront_link(message, storefront_link_base, label, "item-a")
+    _assert_storefront_link(message, storefront_link_base, label, "item-b")
+    text = message.args[1]
+    assert text.count("<a href=") == 2
+    assert "&lt;tag&gt; &amp;ampersand" in text
+    assert "</a>！" in text and "</a>!" in text
+    assert "item-a-foreign" not in text
+    assert "menu:create" in str(message.kwargs["reply_markup"])
+    seller_with_items.list_items_by_seller.assert_called_with(9900)
+
+
+async def test_review_question_uses_the_same_listing_links(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+    storefront_link_base,
+    storefront_link_language,
+):
+    lang, label = storefront_link_language
+    mock_seller_service.get_telegram_seller.return_value["preferred_language"] = lang
+    mock_catalog_service.list_items_by_seller.return_value = [{"id": "item-a"}]
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    mock_llm.ainvoke.return_value = _llm_json(
+        {"intent": "question", "answer": f"{storefront_link_base}/items/item-a！"}
+    )
+    await _text(client, 90, registered_state, "Where is the existing listing?")
+    _assert_storefront_link(mock_send.await_args, storefront_link_base, label, "item-a")
+    mock_catalog_service.list_items_by_seller.assert_called_with(registered_state)
 
 
 @pytest.mark.parametrize("cached_step", ["published", "menu", "done", None])
@@ -3220,7 +3380,7 @@ async def test_approval_keyboard_attached_to_final_draft_message(
             for b in row
         )
     )
-    assert "Market value" in calls[kb_index].args[1]
+    assert "Estimated market value" in calls[kb_index].args[1]
     assert all(call.kwargs.get("reply_markup") is None for call in calls if "could you check" in call.args[1].lower())
     # The keyboard is attached to the final message (the complete draft)
     # and appears only once.
@@ -3266,7 +3426,7 @@ async def test_long_description_splits_with_keyboard_on_final_fragment(
     assert kb_indices, "keyboard must appear"
     assert len(kb_indices) == 1
     assert kb_indices[0] == len(calls) - 1  # keyboard on the final message
-    draft_indices = [i for i, c in enumerate(calls) if "Market value" in str(c.args)]
+    draft_indices = [i for i, c in enumerate(calls) if "Estimated market value" in str(c.args)]
     assert draft_indices and draft_indices[-1] <= kb_indices[0]
 
 
@@ -3711,19 +3871,31 @@ def test_unverified_claims_removed_from_description():
     assert "750ml capacity" in cleaned  # factual spec stays
 
 
-async def test_valuation_distinguishes_retail_and_second_hand():
-    """BUG-004: the market display names its evidence source and never
-    presents a heuristic as live market data."""
-    from domains.webhooks.telegram_listing import _market_value_display, _valuation_reasoning
+@pytest.mark.parametrize("source", ["Estimation (Fallback)", "Google Search (AI)"])
+def test_valuation_labels_market_ranges_as_estimates(source):
+    from domains.webhooks.telegram_listing import _market_value_lines
 
-    heuristic = {"min_price": 79.9, "max_price": 99.9, "source": "Estimation (Fallback)"}
-    display = _market_value_display(heuristic)
-    assert "heuristic" in display.lower()
-    assert "RM79.90" in display
-    reasoning = _valuation_reasoning(heuristic, ["used for one year"])
-    assert "not live market evidence" in reasoning.lower()
-    live = {"min_price": 79.9, "max_price": 99.9, "source": "Google Search (AI)"}
-    assert "live search" in _market_value_display(live).lower()
+    market = {"min_price": 79.9, "max_price": 99.9, "source": source}
+    assert _market_value_lines(market, "en") == [
+        "Estimated market value: RM79.90 – RM99.90",
+        "The market value is an estimate. You decide the final selling price.",
+    ]
+    assert market["source"] == source
+
+
+@pytest.mark.parametrize(
+    "lang,expected",
+    [
+        ("en", "Estimated market value: Unavailable"),
+        ("zh", "市场估值: 暂无数据"),
+        ("ms", "Anggaran nilai pasaran: Tiada data"),
+    ],
+)
+def test_unavailable_market_estimate_has_no_price(lang, expected):
+    from domains.webhooks.telegram_listing import _market_value_lines
+
+    assert _market_value_lines(None, lang) == [expected]
+    assert _market_value_lines({"min_price": 0, "max_price": "NaN", "source": "Google Search (AI)"}, lang) == [expected]
 
 
 async def test_album_all_four_photos_preserved_through_publication(
@@ -3883,9 +4055,9 @@ async def test_question_does_not_echo_seller_message(
 @pytest.mark.parametrize(
     "lang,header,market_prefix",
     [
-        ("en", "Item name", "Estimated second-hand range (heuristic, no live evidence)"),
-        ("zh", "商品名称", "估算二手价格区间（启发式，无实时数据）"),
-        ("ms", "Nama barang", "Julat second-hand dianggar (heuristik, tiada bukti langsung)"),
+        ("en", "Item name", "Estimated market value"),
+        ("zh", "商品名称", "市场估值"),
+        ("ms", "Nama barang", "Anggaran nilai pasaran"),
     ],
 )
 async def test_draft_and_valuation_localized_per_language(
@@ -4183,17 +4355,25 @@ async def test_concurrent_contact_updates_do_not_overwrite_each_other(
             "Market price checked.",
             "Price updated to RM35.00",
             "Public listing price",
-            "Private minimum negotiation price",
+            "Private minimum price: RM30.00 (confidential)",
             "Create Another Listing",
         ),
-        ("zh", "是", "已查询市场价格", "价格已更新为 RM35.00", "公开售价", "私人最低议价", "再发布一件"),
+        (
+            "zh",
+            "是",
+            "已查询市场价格",
+            "价格已更新为 RM35.00",
+            "公开售价",
+            "私人最低售价: RM30.00 (保密)",
+            "再发布一件",
+        ),
         (
             "ms",
             "Ya",
             "Harga pasaran telah disemak",
             "Harga dikemas kini kepada RM35.00",
             "Harga jualan awam",
-            "Harga rundingan minimum sulit",
+            "Harga minimum persendirian: RM30.00 (sulit)",
             "Cipta Penyenaraian Baharu",
         ),
     ],
@@ -4220,6 +4400,29 @@ async def test_localized_seller_flow_through_webhook(
 ):
     chat = 9932
     key = f"tg:state:{chat}"
+    market_label, recommendation_label, updated_label, advisory = {
+        "en": (
+            "Estimated market value",
+            "AI-recommended price",
+            "Updated AI-recommended price",
+            "The market value is an estimate. You decide the final selling price.",
+        ),
+        "zh": ("市场估值", "AI 建议售价", "更新后的 AI 建议售价", "市场价值为估算值。最终售价由您决定。"),
+        "ms": (
+            "Anggaran nilai pasaran",
+            "Harga cadangan AI",
+            "Harga cadangan AI terkini",
+            "Nilai pasaran ialah anggaran. Anda menentukan harga jualan akhir.",
+        ),
+    }[lang]
+
+    def assert_prices(preview, public):
+        assert preview.count(f"{market_label}: RM30.00 – RM50.00") == 1
+        assert f"{recommendation_label}: RM42.00" in preview.splitlines()
+        assert f"{public_label}: {public}" in preview
+        assert preview.count(advisory) == 1
+        assert "Google Search (AI)" not in preview and "live search" not in preview
+
     mock_seller_service.set_seller_language.return_value = None
     await _select_language(client, chat, lang=lang)
     mock_llm.ainvoke.return_value = _llm_json({"intent": "register"})
@@ -4265,6 +4468,7 @@ async def test_localized_seller_flow_through_webhook(
     mock_llm.ainvoke.return_value = _llm_translation("Bottle", "Steel bottle.")
     assert (await _callback(client, 40, "flow:analyse", chat_id=chat)).status_code == 200
     assert progress in _texts(mock_send) and "Internal English progress" not in _texts(mock_send)
+    assert_prices(mock_send.await_args.args[1], "RM42.00")
     draft = json.loads(cache.redis_client.get(key))
     old_approval = _last_button(mock_send, "flow:approve:")
     assert "BPA-free" not in draft["draft"]["en"]["description"]
@@ -4304,12 +4508,14 @@ async def test_localized_seller_flow_through_webhook(
         _llm_translation("Bottle", "Used for one year."),
     ]
     await _text(client, 44, chat, "Correction: one year, not two")
+    assert_prices(mock_send.await_args.args[1], "RM35.00")
     mock_llm.ainvoke.side_effect = None
     corrected = json.loads(cache.redis_client.get(key))
     assert corrected["seller_facts"] == ["Used for one year"]
     assert "two years" not in corrected["draft"]["en"]["description"]
     mock_llm.ainvoke.return_value = _llm_json({"intent": "reassess"})
     await _text(client, 45, chat, "Check the valuation again")
+    assert "Google Search (AI)" not in mock_send.await_args.args[1]
     reassessed = json.loads(cache.redis_client.get(key))
     valuation.assert_awaited_once()
     mock_pipeline.assert_awaited_once()
@@ -4323,7 +4529,8 @@ async def test_localized_seller_flow_through_webhook(
     await _text(client, 48, chat, "30")
     summary = mock_send.await_args.args[1]
     publish = _last_button(mock_send, "mgmt:do_publish:")
-    assert all(term in summary for term in (public_label, private_label, "RM42.00", "RM39.00", "RM35.00", "RM30.00"))
+    assert_prices(summary, "RM35.00")
+    assert private_label in summary and f"{updated_label}: RM39.00" in summary
     await _callback(client, 49, "mgmt:review_final", chat_id=chat)
     assert mock_send.await_args.args[1] == summary
     await _callback(client, 50, publish, chat_id=chat)

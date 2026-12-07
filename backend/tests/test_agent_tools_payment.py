@@ -111,12 +111,14 @@ def test_create_checkout_no_user_id():
     assert result == "ERROR: Cannot create checkout - user not identified. Please ensure you're logged in."
 
 
-def test_create_checkout_existing_pending_payment(monkeypatch):
+def test_create_checkout_existing_pending_payment(monkeypatch, fake_supabase, patch_supabase, fake_stripe):
     context.set_context(user_id="user-1", item_id="item-1")
+    patch_supabase("core.connector", admin=fake_supabase)
+    _set_item_lookup(fake_supabase, item=ITEM)
     existing = {"agreed_price": 75.5, "payment_url": "https://pay.example/link1"}
     monkeypatch.setattr("domains.billing.payment_state.get_pending_payment", lambda uid, iid: existing)
 
-    result = _checkout()
+    result = _checkout(agreed_price=75.5)
 
     assert "already exists" in result
     assert "RM75.50" in result
@@ -161,7 +163,6 @@ def test_create_checkout_item_lookup_retries_with_context_item_id(
     empty = MagicMock(data=[])
     found = MagicMock(data=[dict(ITEM, id="context-item-99")])
     fake_supabase.table.return_value.select.return_value.eq.return_value.execute.side_effect = [empty, found]
-
     result = _checkout(item_id="wrong-item-id", agreed_price=80.0)
 
     eq_mock = fake_supabase.table.return_value.select.return_value.eq

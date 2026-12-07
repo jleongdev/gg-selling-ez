@@ -206,12 +206,16 @@ async def test_chat_stream_never_yields_a_fabricated_link(monkeypatch):
     monkeypatch.setattr(bot, "get_item_details_for_context", lambda _i: None)
     monkeypatch.setattr("domains.negotiation.link_guard.issued_payment_urls", lambda _u, _i: set())
 
-    emitted = [c for c in [x async for x in bot.chat_stream(USER, "2500?", item_id=ITEM)] if isinstance(c, str)]
+    emitted = [
+        c
+        for c in [x async for x in bot.chat_stream(USER, "What is the condition?", item_id=ITEM)]
+        if isinstance(c, str)
+    ]
     out = "".join(emitted)
 
     assert "checkout.stripe.com" not in out
     assert ITEM not in out
-    assert "RM2500? 😊" in out
+    assert "RM2500" not in out
 
     # And the transcript is stored clean, so a reload cannot resurrect it.
     stored = fake_memory.add_message.call_args_list[-1][0][2]
@@ -222,27 +226,23 @@ async def test_chat_stream_never_yields_a_fabricated_link(monkeypatch):
 async def test_chat_stream_passes_a_real_issued_link_through(monkeypatch):
     from unittest.mock import MagicMock
 
-    from langchain_core.messages import AIMessageChunk
-
     import domains.negotiation.bot as bot
-
-    full = f"Great! 😊\n\n[Pay RM2500 Now]({REAL})"
-
-    class FakeAgent:
-        async def astream(self, _payload, stream_mode="messages"):
-            for i in range(0, len(full), 5):
-                yield AIMessageChunk(content=full[i : i + 5]), {}
+    from core.cache import redis_client
+    from domains.billing import BillingService
+    from domains.catalog import CatalogService
 
     fake_memory = MagicMock()
     fake_memory.get_history.return_value = []
     monkeypatch.setattr(bot, "conversation_memory", fake_memory)
-    monkeypatch.setattr(bot, "_get_customer_agent", lambda: FakeAgent())
-    monkeypatch.setattr(bot, "get_item_details_for_context", lambda _i: None)
-    monkeypatch.setattr("domains.negotiation.link_guard.issued_payment_urls", lambda _u, _i: {REAL})
+    item = {"id": ITEM, "name": "Item", "status": "available", "price": 2600, "min_price": 2400}
+    monkeypatch.setattr(CatalogService, "get_live_item_with_floor_price", lambda *_: item)
+    monkeypatch.setattr(CatalogService, "get_item_with_floor_price", lambda *args, **kw: item)
+    monkeypatch.setattr(BillingService, "get_pending_payment", lambda *_: {"agreed_price": 2500, "payment_url": REAL})
+    redis_client.setex(f"negotiated_price:{USER}:{ITEM}", 60, "2500")
 
-    out = "".join(c for c in [x async for x in bot.chat_stream(USER, "2500?", item_id=ITEM)] if isinstance(c, str))
+    out = "".join(c for c in [x async for x in bot.chat_stream(USER, "yes", item_id=ITEM)] if isinstance(c, str))
 
-    assert REAL in out
+    assert f"[Pay RM2500.00]({REAL})" in out
 
 
 def test_another_items_link_is_stripped_when_an_item_is_in_context():

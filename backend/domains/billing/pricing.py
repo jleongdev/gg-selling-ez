@@ -16,43 +16,39 @@ that number:
 This module is the single place that logic lives.
 """
 
+from decimal import Decimal
+
 from core.logger import logger
+from core.money import positive_myr
 
 
-def active_negotiated_price(user_id: str | None, item_id: str | None) -> float | None:
-    """The lowest still-live price this buyer has been quoted for this item.
+def valid_negotiated_price(quote: float | None, listed: Decimal, floor: Decimal) -> Decimal | None:
+    if quote is None:
+        return None
+    try:
+        price = positive_myr(quote)
+    except ValueError:
+        return None
+    return price if floor <= price <= listed else None
 
-    Considers, and takes the minimum of:
-      1. a pending Stripe payment link's locked `agreed_price`
-         (`payment_state.get_pending_payment`);
-      2. the agent's cached counter / acceptance
-         (`negotiated_price:{user_id}:{item_id}` in Redis, 3-day TTL, written by
-         `evaluate_offer`).
 
-    Returns `None` when the buyer has neither — the caller then falls back to the
-    listed price. Never raises: a Redis/state hiccup must not block a checkout.
-    """
+def active_negotiated_price(user_id: str | None, item_id: str | None, *, strict: bool = False) -> float | None:
+    """Read the current quote, with the pending link as a fallback after quote expiry."""
     if not user_id or not item_id:
         return None
 
-    prices: list[float] = []
+    from core.cache import redis_client
+    from domains.billing.payment_state import get_pending_payment
 
     try:
-        from domains.billing.payment_state import get_pending_payment
-
-        pending = get_pending_payment(user_id, item_id)
-        if pending and pending.get("agreed_price") is not None:
-            prices.append(float(pending["agreed_price"]))
-    except Exception as e:  # pragma: no cover - defensive
-        logger.debug(f"active_negotiated_price: pending-payment lookup failed for {user_id}/{item_id}: {e}")
-
-    try:
-        from core.cache import redis_client
-
         cached = redis_client.get(f"negotiated_price:{user_id}:{item_id}")
         if cached is not None:
-            prices.append(float(cached))
+            return float(cached)
+        pending = get_pending_payment(user_id, item_id)
+        if pending and pending.get("agreed_price") is not None:
+            return float(pending["agreed_price"])
     except Exception as e:  # pragma: no cover - defensive
-        logger.debug(f"active_negotiated_price: redis lookup failed for {user_id}/{item_id}: {e}")
-
-    return min(prices) if prices else None
+        if strict:
+            raise
+        logger.debug(f"active_negotiated_price: lookup failed for {user_id}/{item_id}: {e}")
+    return None

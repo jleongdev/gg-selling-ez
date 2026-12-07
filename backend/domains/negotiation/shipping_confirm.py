@@ -33,7 +33,9 @@ def is_plain_affirmative(message: str | None) -> bool:
     return bool(_AFFIRMATIVE.match(text))
 
 
-def apply_saved_shipping_on_yes(user_id: str | None, item_id: str | None, message: str) -> str | None:
+def apply_saved_shipping_on_yes(
+    user_id: str | None, item_id: str | None, message: str, *, order_id: str | None = None
+) -> str | None:
     """If this "yes" confirms saved details for an order awaiting them, save
     them now and return a SYSTEM note for the model. Otherwise None.
 
@@ -47,13 +49,19 @@ def apply_saved_shipping_on_yes(user_id: str | None, item_id: str | None, messag
     from domains.identity import IdentityService
 
     try:
-        pending = [o for o in BillingService.list_orders_for_buyer(user_id) if o.get("status") == "pending_info"]
+        pending = [
+            o
+            for o in BillingService.list_orders_for_buyer(user_id)
+            if o.get("status") == "pending_info" and (order_id is None or str(o.get("id")) == order_id)
+        ]
     except Exception as e:  # noqa: BLE001 — fall back to the model's own flow
         logger.warning(f"Shipping auto-confirm could not list orders: {e}")
         return None
     if not pending:
         return None
-    order = next((o for o in pending if item_id and str(o.get("item_id")) == str(item_id)), pending[0])
+    order = next((o for o in pending if str(o.get("item_id")) == str(item_id)), None) if item_id else pending[0]
+    if not order:
+        return None
 
     saved = IdentityService.get_shipping_profile(user_id) or {}
     name, phone, address = saved.get("recipient_name"), saved.get("phone"), saved.get("shipping_address")

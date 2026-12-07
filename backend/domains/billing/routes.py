@@ -11,7 +11,7 @@ from core.schemas import CheckoutRequest
 from core.stripe_client import MYR_MINIMUM_CHARGE_SEN
 from domains.billing.buyer import account_email as _buyer_account_email
 from domains.billing.pay import create_checkout_session
-from domains.billing.pricing import active_negotiated_price
+from domains.billing.pricing import active_negotiated_price, valid_negotiated_price
 from domains.catalog import CatalogService, normalise_courier, resolve_image_path, resolve_tracking_url
 from domains.identity import get_user_id_from_body_or_token, verify_admin, verify_user_token
 
@@ -68,13 +68,16 @@ def checkout(
         # card / chat header show them. Reject stale quotes rather than changing
         # the authorized price or exposing a newly raised floor.
         listed_price, floor_price = CatalogService.price_limits(item)
-        negotiated = active_negotiated_price(user_id, item_id)
-        effective_price = positive_myr(negotiated) if negotiated is not None else listed_price
-        if not floor_price <= effective_price <= listed_price:
+        negotiated = active_negotiated_price(user_id, item_id, strict=True)
+        quote = valid_negotiated_price(negotiated, listed_price, floor_price)
+        if negotiated is not None and quote is None and payload.expected_amount_sen is None:
             raise HTTPException(status_code=409, detail="The quote is no longer valid. Ask for an updated price.")
+        effective_price = quote if quote is not None else listed_price
 
         # Price validation already excluded fractional sen.
         price_cents = int(effective_price * 100)
+        if payload.expected_amount_sen is not None and payload.expected_amount_sen != price_cents:
+            raise HTTPException(status_code=409, detail={"code": "checkout_price_changed"})
         if price_cents < MYR_MINIMUM_CHARGE_SEN:
             raise HTTPException(status_code=422, detail="Stripe cannot process MYR checkout below RM2.00.")
 
@@ -270,7 +273,7 @@ def confirm_payment(
         logger.error(f"Session not paid: {payment_status}")
         raise HTTPException(status_code=400, detail="Payment not completed")
 
-    from domains.billing.webhooks import matches_authorized_amount, resolve_session_metadata
+    from domains.billing.webhooks import checkout_price_check, matches_authorized_amount, resolve_session_metadata
 
     metadata = resolve_session_metadata(session)
     if not matches_authorized_amount(session, metadata):
@@ -319,12 +322,14 @@ def confirm_payment(
         amount=amount,
         item_name=item_name,
         buyer_email=stripe_get(stripe_get(session, "customer_details"), "email"),
+        **checkout_price_check(session, metadata),
     )
 
     status_map = {
         "fulfilled": ("success", "Payment confirmed and item marked as sold"),
         "duplicate": ("already_sold", "Item already marked as sold"),
         "race_lost": ("refunded", "Item was sold to someone else; you have been refunded"),
+        "stale_checkout": ("refunded", "This checkout price expired; you have been refunded"),
     }
     if result["status"] in status_map:
         code, msg = status_map[result["status"]]

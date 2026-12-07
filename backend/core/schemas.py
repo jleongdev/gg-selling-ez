@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # ============================================
 # ITEMS
@@ -38,6 +38,7 @@ class ChatRequest(BaseModel):
 class CheckoutRequest(BaseModel):
     item_id: str  # Only need the item ID to look up price in database
     user_id: str | None = None  # User ID of the buyer (for webhook tracking)
+    expected_amount_sen: int | None = Field(default=None, strict=True, gt=0)
 
 
 # ============================================
