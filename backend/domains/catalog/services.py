@@ -333,21 +333,26 @@ class CatalogService:
         seller_telegram_id: int,
         item_id: str,
         supabase_client: Any = None,
+        *,
+        hard: bool = False,
     ) -> bool:
-        """Soft-delete an item only if owned by seller_telegram_id (fail-closed)."""
+        """Delete an item only if owned by seller_telegram_id (fail-closed).
+
+        `hard=True` removes the row. Only pass it for an item with no orders:
+        `orders.item_id` cascades, so removing a sold item would delete the
+        buyer's order too. The default soft delete sets `deleted_at`, which
+        hides the item everywhere but keeps order history intact.
+        """
         tid = CatalogService._require_seller_telegram_id(seller_telegram_id)
         if not item_id:
             raise ValueError("item_id is required")
 
         client = supabase_client or admin_supabase
-        res = (
-            client.table("items")
-            .update({"deleted_at": datetime.now(UTC).isoformat()})
-            .eq("id", item_id)
-            .eq("seller_telegram_id", tid)
-            .is_("deleted_at", "null")
-            .execute()
-        )
+        if hard:
+            query = client.table("items").delete()
+        else:
+            query = client.table("items").update({"deleted_at": datetime.now(UTC).isoformat()})
+        res = query.eq("id", item_id).eq("seller_telegram_id", tid).is_("deleted_at", "null").execute()
         deleted = bool(res and res.data)
         if deleted:
             from core.cache import invalidate_item_cache

@@ -77,6 +77,10 @@ Return ONLY the description as Markdown — no JSON, no code fences, no title,
 no preamble. Include key features, specifications and selling points, using
 bullet points for features.
 
+Start directly with the description text. Do NOT open with "Product Name:",
+"Category:" or a "Description:" label: the title and category are shown
+separately on the listing.
+
 Guidelines:
 - Write as if listing on Carousell/Facebook Marketplace
 - Be specific about what you see, including any visible wear
@@ -89,6 +93,9 @@ You are an expert e-commerce listing assistant for a Malaysian marketplace.
 Generate localized listing copy for all three main Malaysian languages: English (en), Bahasa Melayu (ms), and Simplified Chinese (zh).
 
 Return ONLY a valid, parseable JSON object with NO markdown code fences and NO surrounding text.
+Each description starts directly with the description text. Do NOT open it with a product name,
+category, or "Description:" label (or "Nama Produk:", "Kategori:", "Penerangan:", "产品名称：", "类别：", "描述："):
+the title and category are shown separately on the listing.
 IMPORTANT: Inside JSON string values, escape all double quotes and use \n for newlines so the output is strictly valid JSON:
 {
   "en": {

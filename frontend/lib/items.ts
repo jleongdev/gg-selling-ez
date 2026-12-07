@@ -36,6 +36,49 @@ export function parseTranslations(item: Item): Record<string, ItemTranslation> {
 
 const LOCALES = ["en", "ms", "zh"] as const;
 
+// Older generated descriptions open with "Product Name: … / Category: … /
+// Description:" (or its Malay and Chinese form). The title and category show
+// elsewhere, so hide that header. Mirrors backend core/listing_text.py, which
+// strips it from new listings.
+const FIELD_LABELS =
+  "product name|item name|product title|name|title|category|categories|brand name|nama produk|nama barang|nama|tajuk|kategori|产品名称|商品名称|名称|标题|类别|分类|商品类别|产品类别";
+const INTRO_LABELS =
+  "description|product description|item description|penerangan|keterangan|deskripsi|描述|商品描述|产品描述";
+const DECOR = "[#>*_\\-\\s]*";
+const FIELD_LINE = new RegExp(`^${DECOR}(?:${FIELD_LABELS})${DECOR}\\s*[:：].*$`, "i");
+const INTRO_LINE = new RegExp(`^${DECOR}(?:${INTRO_LABELS})[*_\\s]*(?:[:：]${DECOR}(.*))?$`, "i");
+
+export function stripListingHeader(text: string): string {
+  if (!text) return text;
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  let index = 0;
+  let stripped = false;
+  while (index < lines.length) {
+    const line = lines[index].trim();
+    if (!line) {
+      index += 1;
+      continue;
+    }
+    if (FIELD_LINE.test(line)) {
+      stripped = true;
+      index += 1;
+      continue;
+    }
+    const intro = INTRO_LINE.exec(line);
+    if (intro) {
+      stripped = true;
+      const rest = (intro[1] ?? "").trim();
+      if (rest) {
+        lines[index] = rest;
+        break;
+      }
+      index += 1;
+    }
+    break;
+  }
+  return stripped ? lines.slice(index).join("\n").trim() : text;
+}
+
 // Pick the listing text for a locale. English lives in the top-level columns
 // (`translations` holds only ms and zh), so a locale with no translation
 // falls back to those columns, never to another language.
@@ -44,7 +87,7 @@ export function localizedItem(item: Item, locale: string): { name: string; descr
   const t = (LOCALES as readonly string[]).includes(locale) ? translations[locale] : undefined;
   return {
     name: t?.name?.trim() || item.name,
-    description: t?.description?.trim() || item.description,
+    description: stripListingHeader(t?.description?.trim() || item.description),
     condition: t?.condition?.trim() || item.condition,
   };
 }

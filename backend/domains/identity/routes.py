@@ -154,6 +154,13 @@ def change_email(
 
     session = _reauthenticate(user_id, payload.current_password)
 
+    # Our mailer first (SPEC-089): Supabase's built-in mailer drops mail to
+    # addresses outside the project team, so the new address never heard.
+    from domains.identity.email_change import send_email_change_links
+
+    if send_email_change_links(_get_user_email(user_id) or "", payload.new_email):
+        return {"message": "Confirmation email sent", "email": payload.new_email, "confirmation_required": True}
+
     try:
         # The confirmation link has to come back to the API, which redeems it and
         # opens the session before handing the browser to the app (SPEC-093).

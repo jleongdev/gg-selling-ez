@@ -8,6 +8,7 @@ per conftest.py's guidance. `Depends(verify_user_token)` is bypassed with the
 """
 
 import time
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -41,6 +42,21 @@ async def test_account_status_id_mismatch(client, auth_user):
 # ---------------------------------------------------------------------------
 # PUT /user/{id}/password
 # ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def our_mailer(monkeypatch):
+    """SPEC-089 email-change links. Default: our mailer is unavailable, so the
+    Supabase fallback path runs, as the older tests below expect."""
+    calls: list[tuple[str, str]] = []
+    state = {"ok": False}
+
+    def fake_send(current_email, new_email):
+        calls.append((current_email, new_email))
+        return state["ok"]
+
+    monkeypatch.setattr("domains.identity.email_change.send_email_change_links", fake_send)
+    return SimpleNamespace(calls=calls, state=state)
 
 
 def _user_by_id_result(email="user@example.com"):
@@ -261,6 +277,30 @@ def test_the_module_holds_no_shared_anon_client():
     import domains.identity.routes
 
     assert not hasattr(domains.identity.routes, "user_supabase")
+
+
+async def test_change_email_sends_our_own_links_to_both_addresses(
+    client, auth_user, patch_supabase, session_client, our_mailer
+):
+    """Supabase's mailer drops mail to addresses outside the project team, so
+    our mailer sends both confirmations and Supabase sends nothing."""
+    our_mailer.state["ok"] = True
+    auth_user("user-1")
+    fake_admin = MagicMock()
+    fake_admin.auth.admin.get_user_by_id.return_value = _user_by_id_result("user@example.com")
+    patch_supabase("domains.identity.routes", admin=fake_admin, user=MagicMock())
+    session = session_client()
+
+    resp = await client.put(
+        "/user/user-1/email",
+        json={"new_email": "New@Example.com", "current_password": "oldpass123"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["confirmation_required"] is True
+    assert our_mailer.calls == [("user@example.com", "new@example.com")]
+    session.auth.sign_in_with_password.assert_called_once()  # the password is still required
+    session.auth.update_user.assert_not_called()
 
 
 async def test_change_email_id_mismatch(client, auth_user, patch_supabase):

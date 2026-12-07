@@ -2227,8 +2227,16 @@ async def test_edit_commit_rejects_unowned_item(
     mock_update_item.assert_not_called()
 
 
+@pytest.fixture
+def item_orders(monkeypatch):
+    """Orders BillingService reports for the listing being deleted."""
+    orders: list[dict] = []
+    monkeypatch.setattr("domains.billing.BillingService.list_orders_for_items", lambda ids, **_: orders)
+    return orders
+
+
 async def test_delete_flow_requires_explicit_confirmation(
-    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item
+    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item, item_orders
 ):
     await _menu(client)
     await _callback(client, 2, "menu:delete")
@@ -2240,7 +2248,20 @@ async def test_delete_flow_requires_explicit_confirmation(
     assert state["step"] == "mgmt_delete_confirm" and state["mgmt_item_id"] == "item-b"
     mock_delete_item.assert_not_called()  # nothing deleted before confirmation
     await _callback(client, 4, "mgmt:confirm_delete")
-    mock_delete_item.assert_called_once_with(9900, "item-b")
+    # Never ordered: the row is removed from the database.
+    mock_delete_item.assert_called_once_with(9900, "item-b", hard=True)
+
+
+async def test_deleting_a_listing_with_orders_only_hides_it(
+    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item, item_orders
+):
+    item_orders.append({"id": "order-1", "item_id": "item-b", "status": "confirmed"})
+    await _menu(client)
+    await _callback(client, 2, "menu:delete")
+    await _text(client, 3, 9900, "2", from_={"id": 9900})
+    await _callback(client, 4, "mgmt:confirm_delete")
+    # orders.item_id cascades: a hard delete would erase the buyer's order.
+    mock_delete_item.assert_called_once_with(9900, "item-b", hard=False)
 
 
 async def test_delete_cancel_mutates_nothing(
@@ -2335,7 +2356,7 @@ async def test_edit_success_shows_fresh_listings_with_count_and_urls(
 
 
 async def test_delete_success_shows_remaining_listings_excluding_deleted(
-    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item
+    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item, item_orders
 ):
     """After deletion the fresh fetch excludes the deleted listing and shows
     the updated count; the DB read happens AFTER the delete commit."""
@@ -2355,7 +2376,7 @@ async def test_delete_success_shows_remaining_listings_excluding_deleted(
     await _text(client, 3, 9900, "1", from_={"id": 9900})  # pick Guitar from the picker list
     mock_send.reset_mock()
     await _callback(client, 4, "mgmt:confirm_delete")
-    mock_delete_item.assert_called_once_with(9900, "item-a")
+    mock_delete_item.assert_called_once_with(9900, "item-a", hard=True)
     # The fresh read ran after the delete commit (call order proves it:
     # call 2 = picker before the delete, call 3 = fresh fetch after it).
     assert seller_with_items.list_items_by_seller.call_count == 3
@@ -2368,7 +2389,7 @@ async def test_delete_success_shows_remaining_listings_excluding_deleted(
 
 
 async def test_delete_last_listing_shows_empty_scenario_with_keyboard(
-    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item
+    client, mock_send, mock_seller_service, seller_with_items, mock_delete_item, item_orders
 ):
     # Call order: 1) /start menu list (2 items), 2) delete picker (the last
     # remaining item), 3) fresh read after deletion (empty).

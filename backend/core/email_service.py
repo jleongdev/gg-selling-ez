@@ -166,6 +166,16 @@ def send_password_reset_email(to_email: str, reset_url: str) -> bool:
     return _send_email(to_email, subject, html)
 
 
+def send_email_change_confirmation(to_email: str, confirm_url: str, *, new_email: str, to_new_address: bool) -> bool:
+    """Send one of the two email-change confirmations (SPEC-089)."""
+    subject = "Confirm your new gg-selling-ez email" if to_new_address else "Approve your gg-selling-ez email change"
+    html = render_email_template(
+        "email_change.html",
+        {"subject": subject, "confirm_url": confirm_url, "new_email": new_email, "to_new_address": to_new_address},
+    )
+    return _send_email(to_email, subject, html)
+
+
 def send_purchase_receipt(buyer_email: str, order: dict) -> bool:
     """Send an order purchase receipt to the buyer."""
     item_name = order.get("item_name") or "Item"

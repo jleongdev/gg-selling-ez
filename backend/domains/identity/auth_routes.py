@@ -85,6 +85,8 @@ def _safe_next(value: str | None) -> str:
 # email link has no `next` (nothing started it in this browser), so without this
 # every confirmation would silently land on the homepage and leave the person
 # wondering whether it worked.
+_EMAIL_CHANGE_HALF_DONE = "/profile?status=email_change_pending"
+
 _EMAIL_LINK_LANDINGS = {
     "recovery": "/reset-password",
     "signup": "/confirm?status=confirmed&signed_in=1",
@@ -290,6 +292,7 @@ def callback(
     token_hash: str | None = None,
     type: str | None = None,
     error_description: str | None = None,
+    change: str | None = None,
 ):
     """Where every Supabase redirect lands: OAuth, signup confirm, recovery, email change.
 
@@ -351,6 +354,24 @@ def callback(
             # from another browser. The address is confirmed; nobody signs in.
             return _leave(_CONFIRMED_ELSEWHERE)
         return _leave("/login?error=link_invalid", signup_done=bool(signup_verifier) and not verifier)
+
+    if change and type == "email_change":
+        # Our email-change links (SPEC-089) carry an id, not a token.
+        from domains.identity.email_change import redeem_email_change_link
+
+        params = redeem_email_change_link(change)
+        if not params:
+            return _leave("/login?error=link_invalid")
+        try:
+            result = client.auth.verify_otp(params)
+        except Exception as e:
+            logger.info(f"Email change link rejected: {e}")
+            return _leave("/login?error=link_invalid")
+        supabase_session = getattr(result, "session", None)
+        if not supabase_session or not getattr(supabase_session, "access_token", None):
+            # One of the two addresses confirmed; the other link is still open.
+            return _leave(_EMAIL_CHANGE_HALF_DONE)
+        return _leave(_landing_for("email_change", stored_next), supabase_session)
 
     try:
         if token_hash and type:
