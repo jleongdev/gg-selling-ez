@@ -12,10 +12,12 @@ import {
 } from "lucide-react";
 import { resetPassword } from "@/lib/auth";
 import { ApiError } from "@/lib/errors";
+import { serverMessage, useI18n } from "@/lib/i18n";
 
 // Reached only via GET /auth/callback?type=recovery, which opens a one-use
 // recovery session cookie. Without that cookie the API answers 401/403.
 export default function ResetPasswordPage() {
+  const { locale, t } = useI18n();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
@@ -27,11 +29,11 @@ export default function ResetPasswordPage() {
     setError("");
 
     if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
+      setError(t("auth.passwordShort"));
       return;
     }
     if (password !== confirm) {
-      setError("Passwords do not match.");
+      setError(t("auth.passwordMismatch"));
       return;
     }
 
@@ -42,14 +44,12 @@ export default function ResetPasswordPage() {
     } catch (caught) {
       if (caught instanceof ApiError) {
         if (caught.status === 401 || caught.status === 403) {
-          setError(
-            "This reset link is invalid or has already been used. Request a new one.",
-          );
+          setError(t("reset.linkInvalid"));
         } else {
-          setError(caught.message || "Could not update the password.");
+          setError(serverMessage(locale, caught.message, t("reset.failed")));
         }
       } else {
-        setError("The server is unreachable. Please try again.");
+        setError(t("chat.errServer"));
       }
     } finally {
       setPending(false);
@@ -60,27 +60,23 @@ export default function ResetPasswordPage() {
     <div className="mx-auto max-w-md py-12">
       <h1 className="flex items-center gap-2 text-2xl font-bold text-ink">
         <KeyRound size={24} aria-hidden="true" />
-        Set a new password
+        {t("reset.title")}
       </h1>
-      <p className="mt-1 mb-6 text-sm text-coffee">
-        Choose a new password for your account.
-      </p>
+      <p className="mt-1 mb-6 text-sm text-coffee">{t("reset.lead")}</p>
 
       {done ? (
         <div className="border border-tan bg-sand p-6">
           <h2 className="flex items-center gap-2 text-lg font-bold text-ink">
             <CheckCircle size={18} aria-hidden="true" />
-            Password updated
+            {t("reset.doneTitle")}
           </h2>
-          <p className="mt-2 text-sm text-coffee">
-            Sign in with your new password. Other sessions have been signed out.
-          </p>
+          <p className="mt-2 text-sm text-coffee">{t("reset.doneBody")}</p>
           <Link
             href="/login"
             className="btn-primary mt-4 inline-flex items-center gap-2 px-5 py-2 font-semibold"
           >
             <LogIn size={16} aria-hidden="true" />
-            Go to sign in
+            {t("auth.goToSignIn")}
           </Link>
         </div>
       ) : (
@@ -98,7 +94,7 @@ export default function ResetPasswordPage() {
           <label>
             <span className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink">
               <Lock size={15} aria-hidden="true" />
-              New password
+              {t("auth.newPassword")}
             </span>
             <input
               className="input-base"
@@ -106,7 +102,7 @@ export default function ResetPasswordPage() {
               name="password"
               autoComplete="new-password"
               value={password}
-              placeholder="At least 8 characters"
+              placeholder={t("auth.passwordHint")}
               onChange={(event) => setPassword(event.target.value)}
             />
           </label>
@@ -114,7 +110,7 @@ export default function ResetPasswordPage() {
           <label>
             <span className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink">
               <Lock size={15} aria-hidden="true" />
-              Confirm password
+              {t("auth.confirmPassword")}
             </span>
             <input
               className="input-base"
@@ -122,7 +118,7 @@ export default function ResetPasswordPage() {
               name="confirm"
               autoComplete="new-password"
               value={confirm}
-              placeholder="Repeat your new password"
+              placeholder={t("reset.repeatPlaceholder")}
               onChange={(event) => setConfirm(event.target.value)}
             />
           </label>
@@ -137,19 +133,19 @@ export default function ResetPasswordPage() {
             ) : (
               <CheckCircle size={16} aria-hidden="true" />
             )}
-            {pending ? "Updating…" : "Update password"}
+            {pending ? t("reset.updating") : t("auth.updatePassword")}
           </button>
         </form>
       )}
 
       <p className="mt-4 text-sm text-coffee">
-        Need a new link?{" "}
+        {t("reset.needLink")}{" "}
         <Link
           href="/forgot-password"
           className="inline-flex items-center gap-1 font-semibold underline"
         >
           <KeyRound size={14} aria-hidden="true" />
-          Request another
+          {t("reset.requestAnother")}
         </Link>
       </p>
     </div>

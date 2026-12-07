@@ -19,6 +19,10 @@ tags: [backend, frontend, identity, i18n]
 - After a password change, a toast says "Your password has been changed. Logging out now…". It stays up, and the app signs out and opens `/login`.
 - The header has an attached EN / BM / 中文 toggle to the left of Browse.
 - The choice applies at once. It changes labels, dates, conditions and listing text. It persists in `localStorage`.
+- Every page and component shows text only through `t()`. `bun run lint` runs `scripts/check-i18n.mjs` and fails on any untranslated string or missing locale key.
+- English listing text comes from the top-level columns. `translations` holds only `ms` and `zh`, so English never falls back to Malay.
+- API error details (English) show as-is in English. Other locales show the translated message for that kind of error (`serverMessage`).
+- Chat tool statuses map to dictionary keys.
 
 # Technical Design and Contracts
 
@@ -34,3 +38,4 @@ tags: [backend, frontend, identity, i18n]
 - `frontend/lib/i18n.tsx`, `frontend/components/layout/language-toggle.tsx`, `frontend/lib/format.ts`
 - Storefront pages and components under `frontend/app` and `frontend/components`
 - `frontend/app/profile/page.tsx`
+- `frontend/scripts/check-i18n.mjs`, `frontend/package.json` (lint)

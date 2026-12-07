@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { startCheckout } from "@/lib/chat";
 import { ApiError } from "@/lib/errors";
+import { serverMessage, useI18n } from "@/lib/i18n";
 
 // Buy Now: open a Stripe Checkout session for the item. The backend charges
 // the buyer's negotiated price when one exists, else the listed price.
 export function useBuyNow(itemId: string) {
   const router = useRouter();
   const { user } = useAuth();
+  const { locale, t } = useI18n();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
@@ -29,17 +31,17 @@ export function useBuyNow(itemId: string) {
       if (caught instanceof ApiError) {
         setError(
           caught.status === 409
-            ? "This item is no longer available."
+            ? t("checkout.unavailable")
             : caught.status === 401
-              ? "Your session ended. Please sign in again."
-              : caught.message,
+              ? t("chat.errSession")
+              : serverMessage(locale, caught.message, t("checkout.startFailed")),
         );
       } else {
-        setError("Could not start checkout. Please try again.");
+        setError(t("checkout.startFailed"));
       }
       setPending(false);
     }
-  }, [itemId, pending, router, user]);
+  }, [itemId, pending, router, user, locale, t]);
 
   return { buyNow, pending, error };
 }

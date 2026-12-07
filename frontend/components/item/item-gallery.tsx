@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Image as ImageIcon } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
 interface ItemGalleryProps {
   images: string[];
@@ -10,6 +11,7 @@ interface ItemGalleryProps {
 
 export default function ItemGallery({ images, alt }: ItemGalleryProps) {
   const [active, setActive] = useState(0);
+  const { t } = useI18n();
   const safeIndex = active < images.length ? active : 0;
   const current = images[safeIndex];
 
@@ -25,7 +27,7 @@ export default function ItemGallery({ images, alt }: ItemGalleryProps) {
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-coffee">
             <ImageIcon size={48} aria-hidden="true" />
-            <span className="text-sm">No photo</span>
+            <span className="text-sm">{t("card.noPhoto")}</span>
           </div>
         )}
       </div>
@@ -39,7 +41,7 @@ export default function ItemGallery({ images, alt }: ItemGalleryProps) {
               className={`h-20 w-20 overflow-hidden border ${
                 index === safeIndex ? "border-coffee" : "border-tan"
               } bg-sand`}
-              aria-label={`View photo ${index + 1}`}
+              aria-label={t("item.viewPhoto", { index: index + 1 })}
             >
               <img
                 src={src}

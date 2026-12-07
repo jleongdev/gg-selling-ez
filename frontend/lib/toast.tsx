@@ -99,7 +99,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
 export function useToast(): ToastApi {
   const context = useContext(ToastContext);
-  if (!context) throw new Error("useToast must be used inside ToastProvider");
+  if (!context) throw new Error("useToast must be used inside ToastProvider") // i18n-ignore: developer error;
   return context;
 }
 

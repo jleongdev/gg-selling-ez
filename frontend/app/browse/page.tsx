@@ -7,10 +7,10 @@ import { CatalogToolbar } from "@/components/catalog/catalog-toolbar";
 import { ItemGrid } from "@/components/catalog/item-grid";
 import { isSold } from "@/lib/items";
 import { ApiError } from "@/lib/errors";
-import { useI18n } from "@/lib/i18n";
+import { serverMessage, useI18n } from "@/lib/i18n";
 
 export default function CatalogPage() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<"all" | "available" | "sold">("all");
   const { data, isPending, isError, error, isFetching } = useCatalog(keyword);
@@ -60,7 +60,9 @@ export default function CatalogPage() {
             {t("browse.loadError")}
           </p>
           <p className="mt-1 text-sm text-coffee">
-            {error instanceof ApiError ? error.message : t("common.serverUnreachable")}
+            {error instanceof ApiError
+              ? serverMessage(locale, error.message, t("browse.loadError"))
+              : t("common.serverUnreachable")}
           </p>
         </div>
       )}

@@ -36,12 +36,12 @@ export function parseTranslations(item: Item): Record<string, ItemTranslation> {
 
 const LOCALES = ["en", "ms", "zh"] as const;
 
-// Pick the localized field with a fallback to the top-level value.
+// Pick the listing text for a locale. English lives in the top-level columns
+// (`translations` holds only ms and zh), so a locale with no translation
+// falls back to those columns, never to another language.
 export function localizedItem(item: Item, locale: string): { name: string; description: string; condition: string } {
   const translations = parseTranslations(item);
-  const chosen = locale in translations ? translations[locale] : undefined;
-  const fallback = LOCALES.map((l) => translations[l]).find((t) => t && (t.name || t.description));
-  const t = chosen ?? fallback;
+  const t = (LOCALES as readonly string[]).includes(locale) ? translations[locale] : undefined;
   return {
     name: t?.name?.trim() || item.name,
     description: t?.description?.trim() || item.description,

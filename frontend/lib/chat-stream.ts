@@ -77,7 +77,7 @@ export async function streamChat(
 
   const reader = response.body?.getReader();
   if (!reader) {
-    throw new ApiError(502, "The chat stream returned no body.");
+    throw new ApiError(502, "The chat stream returned no body."); // i18n-ignore: shown via serverMessage, translated outside English
   }
 
   const decoder = new TextDecoder();
@@ -163,7 +163,7 @@ function handleFrame(payload: string, handlers: ChatStreamHandlers): void {
       const message =
         typeof frame.errorText === "string"
           ? frame.errorText
-          : "Something went wrong. Please try again.";
+          : "Something went wrong. Please try again."; // i18n-ignore: shown via serverMessage, translated outside English
       handlers.onError?.(message);
       break;
     }
