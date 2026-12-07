@@ -1,76 +1,108 @@
 {# ------------------------------------------------------------------------- #}
-{# gg-selling-ez email component macros.                                      #}
-{# Crisp card layout with Indigo (#4f46e5) accent and dark-mode classes.      #}
+{# gg-selling-ez email components. Same design as supabase/templates:        #}
+{# storefront cream/coffee palette, a sand tag with a coffee dot as the       #}
+{# signature, one kraft "price tag" block for the figure that matters.        #}
 {# ------------------------------------------------------------------------- #}
 
+{% set FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" %}
+{% set MONO = "ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, monospace" %}
+
+{# The signature: a small sand tag that names the email, sentence case. #}
 {% macro status_line(label, variant='success') %}
   {% if variant == 'danger' %}
-    {% set bg = '#fef2f2' %}{% set text = '#b91c1c' %}{% set cls = 'eml-pill-danger' %}
+    {% set bg = '#fbeae7' %}{% set text = '#9f2a1d' %}{% set cls = 'eml-tag-danger' %}{% set dot_cls = 'eml-dot-danger' %}
   {% else %}
-    {% set bg = '#eef2ff' %}{% set text = '#4338ca' %}{% set cls = 'eml-pill' %}
+    {% set bg = '#f3e9dc' %}{% set text = '#7f5539' %}{% set cls = 'eml-tag' %}{% set dot_cls = 'eml-dot' %}
   {% endif %}
-  <div style="margin: 0 0 14px;">
-    <span class="{{ cls }}" style="display: inline-block; padding: 4px 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: {{ text }}; background-color: {{ bg }}; border-radius: 999px;">{{ label }}</span>
+  <div style="margin: 0 0 16px;">
+    <span class="{{ cls }}" style="display: inline-block; padding: 4px 12px 4px 10px; font-size: 12px; font-weight: 500; line-height: 16px; color: {{ text }}; background-color: {{ bg }}; border-radius: 4px;"><span class="{{ dot_cls }}" style="display: inline-block; width: 6px; height: 6px; margin: 0 8px 1px 0; vertical-align: middle; background-color: {{ text }}; border-radius: 3px;"></span>{{ label }}</span>
   </div>
 {% endmacro %}
 
+{% macro heading(text) %}
+  <h1 class="eml-ink" style="margin: 0 0 8px; font-size: 20px; font-weight: 600; line-height: 28px; color: #221712;">{{ text }}</h1>
+{% endmacro %}
+
+{% macro intro(text) %}
+  <p class="eml-soft" style="margin: 0 0 24px; font-size: 15px; line-height: 24px; color: #5e554a;">{{ text }}</p>
+{% endmacro %}
+
+{# The moment: one figure on a kraft price tag (total paid, tracking number). #}
+{% macro kraft_figure(label, value, mono=False, note=None) %}
+  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 24px;">
+    <tr>
+      <td class="eml-kraft" style="padding: 20px; background-color: #f3e9dc; border: 1px solid #e3d3bf; border-radius: 8px; text-align: center;">
+        <p class="eml-soft" style="margin: 0 0 4px; font-size: 12px; font-weight: 500; line-height: 16px; color: #5e554a;">{{ label }}</p>
+        <p class="eml-ink" style="margin: 0; font-size: {{ '22px' if mono else '28px' }}; font-weight: 600; line-height: 36px; color: #221712; font-variant-numeric: tabular-nums;{% if mono %} font-family: {{ MONO }}; letter-spacing: 0.08em;{% endif %}">{{ value }}</p>
+        {% if note %}<p class="eml-muted" style="margin: 4px 0 0; font-size: 12px; line-height: 16px; color: #7b7266;">{{ note }}</p>{% endif %}
+      </td>
+    </tr>
+  </table>
+{% endmacro %}
+
 {% macro detail_table(rows, total=None) %}
-  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse; margin: 0 0 22px;">
+  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse; margin: 0 0 24px;">
     {% for row in rows %}
     <tr>
-      <td class="eml-muted eml-hr" style="padding: 11px 16px 11px 0; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0; vertical-align: top;">{{ row.k }}</td>
-      <td class="eml-ink eml-hr" style="padding: 11px 0; font-size: 14px; font-weight: 600; color: #0f172a; text-align: right; border-bottom: 1px solid #e2e8f0; vertical-align: top; word-break: break-word;{% if row.mono %} font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 500; font-size: 12.5px;{% endif %}">{{ row.v }}</td>
+      <td class="eml-muted eml-hr" style="padding: 12px 16px 12px 0; font-size: 13px; line-height: 20px; color: #7b7266; border-bottom: 1px solid #e8e1d6; vertical-align: top;">{{ row.k }}</td>
+      <td class="eml-ink eml-hr" style="padding: 12px 0; font-size: 14px; font-weight: 500; line-height: 20px; color: #221712; text-align: right; border-bottom: 1px solid #e8e1d6; vertical-align: top; word-break: break-word;{% if row.mono %} font-family: {{ MONO }}; font-size: 13px; font-weight: 400;{% endif %}">{{ row.v }}</td>
     </tr>
     {% endfor %}
     {% if total %}
     <tr>
-      <td class="eml-ink eml-hr" style="padding: 12px 16px 0 0; font-size: 13px; font-weight: 700; color: #0f172a; border-top: 2px solid #e2e8f0; vertical-align: top;">{{ total.k }}</td>
-      <td class="eml-accent eml-hr" style="padding: 12px 0 0; font-size: 15px; font-weight: 700; color: #4f46e5; text-align: right; border-top: 2px solid #e2e8f0; vertical-align: top; font-family: ui-monospace, Menlo, Consolas, monospace;">{{ total.v }}</td>
+      <td class="eml-ink" style="padding: 12px 16px 0 0; font-size: 13px; font-weight: 600; line-height: 20px; color: #221712; vertical-align: top;">{{ total.k }}</td>
+      <td class="eml-ink" style="padding: 12px 0 0; font-size: 15px; font-weight: 600; line-height: 20px; color: #221712; text-align: right; vertical-align: top; font-variant-numeric: tabular-nums;">{{ total.v }}</td>
     </tr>
     {% endif %}
   </table>
 {% endmacro %}
 
 {% macro cta_button(url, label) %}
-  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 4px 0 18px;">
+  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 24px;">
     <tr>
-      <td align="center" style="border-radius: 8px; background-color: #4f46e5;">
-        <a href="{{ url }}" class="btn-primary" target="_blank" style="display: block; width: 100%; box-sizing: border-box; padding: 13px 20px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14px; font-weight: 600; line-height: 1.2; text-align: center; color: #ffffff !important; text-decoration: none !important; border-radius: 8px; background-color: #4f46e5;">{{ label }}</a>
+      <td align="center" style="border-radius: 6px; background-color: #7f5539;">
+        <a href="{{ url }}" class="btn-primary" target="_blank" style="display: block; width: 100%; box-sizing: border-box; padding: 16px 20px; font-family: {{ FONT }}; font-size: 15px; font-weight: 500; line-height: 16px; text-align: center; color: #fdfbf7 !important; text-decoration: none !important; border-radius: 6px; background-color: #7f5539;">{{ label }}</a>
       </td>
     </tr>
   </table>
 {% endmacro %}
 
 {% macro fallback_link(url, prefix='Button not working? Paste this link into your browser:') %}
-  <p class="eml-muted" style="margin: 0 0 4px; font-size: 12px; line-height: 1.6; color: #64748b;">
+  <p class="eml-muted" style="margin: 0; font-size: 12px; line-height: 20px; color: #7b7266;">
     {{ prefix }}<br>
-    <a href="{{ url }}" target="_blank" class="eml-accent" style="color: #4f46e5; word-break: break-all; text-decoration: underline;">{{ url }}</a>
+    <a href="{{ url }}" target="_blank" class="eml-accent" style="color: #7f5539; word-break: break-all; text-decoration: underline;">{{ url }}</a>
   </p>
 {% endmacro %}
 
 {% macro notice_box(text, title=None, variant='success') %}
   {% if variant == 'danger' %}
-    {% set body_color = '#b91c1c' %}{% set body_cls = 'eml-danger' %}
-    {% set title_color = '#b91c1c' %}{% set title_cls = 'eml-danger' %}
+    {% set body_color = '#9f2a1d' %}{% set body_cls = 'eml-danger' %}
+    {% set title_color = '#9f2a1d' %}{% set title_cls = 'eml-danger' %}
   {% else %}
-    {% set body_color = '#475569' %}{% set body_cls = 'eml-soft' %}
-    {% set title_color = '#0f172a' %}{% set title_cls = 'eml-ink' %}
+    {% set body_color = '#5e554a' %}{% set body_cls = 'eml-soft' %}
+    {% set title_color = '#221712' %}{% set title_cls = 'eml-ink' %}
   {% endif %}
-  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 20px;">
+  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 24px;">
     <tr>
-      <td class="eml-surface eml-hr" style="padding: 14px 16px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
-        <p class="{{ body_cls }}" style="margin: 0; font-size: 13px; line-height: 1.55; color: {{ body_color }};">{% if title %}<strong class="{{ title_cls }}" style="color: {{ title_color }}; font-weight: 600;">{{ title }}:</strong> {% endif %}{{ text }}</p>
+      <td class="eml-surface eml-hr" style="padding: 16px; background-color: #f7f4ee; border: 1px solid #e8e1d6; border-radius: 8px;">
+        <p class="{{ body_cls }}" style="margin: 0; font-size: 14px; line-height: 20px; color: {{ body_color }};">{% if title %}<strong class="{{ title_cls }}" style="color: {{ title_color }}; font-weight: 600;">{{ title }}:</strong> {% endif %}{{ text }}</p>
       </td>
     </tr>
   </table>
 {% endmacro %}
 
 {% macro quote_box(text) %}
-  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 20px;">
+  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 16px;">
     <tr>
-      <td class="eml-surface" style="padding: 12px 16px; background-color: #f8fafc; border-left: 3px solid #4f46e5; border-radius: 0 8px 8px 0;">
-        <p class="eml-ink" style="margin: 0; font-size: 15px; line-height: 1.6; color: #0f172a;">{{ text }}</p>
+      <td class="eml-surface" style="padding: 12px 16px; background-color: #f7f4ee; border-left: 3px solid #ddb892; border-radius: 0 8px 8px 0;">
+        <p class="eml-ink" style="margin: 0; font-size: 15px; line-height: 24px; color: #221712;">{{ text }}</p>
       </td>
     </tr>
   </table>
 {% endmacro %}
+
+{% macro footer_line(text) %}
+  <p class="eml-muted" style="margin: 0 0 4px; font-size: 12px; line-height: 20px; color: #7b7266;">{{ text }}</p>
+{% endmacro %}
+
+{% macro footer_link(url, label) %}<a href="{{ url }}" target="_blank" class="eml-accent" style="color: #7f5539; text-decoration: underline;">{{ label }}</a>{% endmacro %}

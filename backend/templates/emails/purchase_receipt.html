@@ -1,40 +1,33 @@
 {% extends "base.html" %}
 {% import "components.html" as components %}
 
-{% block preheader %}Send your delivery details in the chat so the seller can ship your order.{% endblock %}
+{% block preheader %}Confirm your delivery details in the chat so the seller can ship your order.{% endblock %}
 
 {% block content %}
 {{ components.status_line("Payment received") }}
+{{ components.heading("Your payment for the " ~ item_name ~ " is confirmed") }}
+{{ components.intro("The seller has been notified. Next, confirm your delivery details in the chat so they can ship it.") }}
 
-<h1 class="eml-ink"
-  style="margin: 0 0 10px; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.34; color: #1a1a1e;">
-  Your payment for the {{ item_name }} is confirmed
-</h1>
-<p class="eml-soft" style="margin: 0 0 18px; font-size: 15px; line-height: 1.62; color: #4b4b52;">
-  The seller has been notified. Next, send them your delivery details in the chat so they can arrange shipping.
-</p>
+{{ components.kraft_figure("Total paid", "RM" ~ "%.2f"|format(amount)) }}
 
 {% set rows = [
 {"k": "Item", "v": item_name},
 {"k": "Order", "v": order_id, "mono": true},
 {"k": "Date", "v": date_str}
 ] %}
-{{ components.detail_table(rows, {"k": "Total paid", "v": "RM" ~ "%.2f"|format(amount)}) }}
+{{ components.detail_table(rows) }}
 
-{{ components.notice_box("Reply in the chat with your recipient name, phone number, and delivery address.", "Next step")
-}}
+{{ components.notice_box("Reply in the chat to confirm your saved delivery details, or send your name, phone number and address.", "Next step") }}
 
-{{ components.cta_button(chat_url, "Open chat & send address") }}
-
+{{ components.cta_button(chat_url, chat_label or "Open chat") }}
 {{ components.fallback_link(chat_url) }}
 {% endblock %}
 
 {% block footer %}
-<p class="eml-muted" style="margin: 0 0 4px; font-size: 12px; line-height: 1.6; color: #78787f;">
-  Track this purchase anytime on your <a href="{{ orders_url }}" target="_blank" class="eml-accent"
-    style="color: #047857; text-decoration: underline;">orders page</a>.
+<p class="eml-muted" style="margin: 0 0 4px; font-size: 12px; line-height: 20px; color: #7b7266;">
+  Keep your delivery details up to date on your {{ components.footer_link(profile_url, "profile") }}.
 </p>
-<p class="eml-muted" style="margin: 0; font-size: 12px; line-height: 1.6; color: #78787f;">
-  gg-selling-ez &middot; Zero-friction second-hand marketplace
+<p class="eml-muted" style="margin: 0; font-size: 12px; line-height: 20px; color: #7b7266;">
+  gg-selling-ez &middot; Second-hand items, negotiated by AI
 </p>
 {% endblock %}

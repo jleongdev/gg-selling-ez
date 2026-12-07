@@ -138,6 +138,22 @@ def _send_email_via_resend(to_email: str, subject: str, html_content: str) -> bo
     return False
 
 
+def _chat_link(item_id: str | None) -> tuple[str, str]:
+    """(url, button label) for the buyer's chat.
+
+    The storefront's chat lives at /items/{id}/chat; there is no /chat page.
+    Without an item id the best honest target is the catalogue.
+    """
+    if item_id:
+        return f"{FRONTEND_URL}/items/{item_id}/chat", "Open chat"
+    return f"{FRONTEND_URL}/browse", "Open gg-selling-ez"
+
+
+# Saved delivery details and account settings (the storefront has no orders page).
+def _profile_url() -> str:
+    return f"{FRONTEND_URL}/profile"
+
+
 def send_purchase_receipt(buyer_email: str, order: dict) -> bool:
     """Send an order purchase receipt to the buyer."""
     item_name = order.get("item_name") or "Item"
@@ -146,8 +162,7 @@ def send_purchase_receipt(buyer_email: str, order: dict) -> bool:
     date_str = datetime.now(UTC).strftime("%B %d, %Y")
 
     subject = f"Payment confirmed — {item_name}"
-    chat_url = f"{FRONTEND_URL}/chat"
-    orders_url = f"{FRONTEND_URL}/orders"
+    chat_url, chat_label = _chat_link(order.get("item_id"))
 
     context = {
         "subject": subject,
@@ -156,7 +171,8 @@ def send_purchase_receipt(buyer_email: str, order: dict) -> bool:
         "order_id": order_id,
         "date_str": date_str,
         "chat_url": chat_url,
-        "orders_url": orders_url,
+        "chat_label": chat_label,
+        "profile_url": _profile_url(),
     }
     html = render_email_template("purchase_receipt.html", context)
     return _send_email(buyer_email, subject, html)
@@ -177,11 +193,13 @@ def send_shipment_notice(buyer_email: str, facts: dict, delivered: bool = False)
     item_name = facts["item_name"]
     subject = f"Delivered — {item_name}" if delivered else f"On its way — {item_name}"
 
+    chat_url, chat_label = _chat_link(facts.get("item_id"))
     context = {
         "subject": subject,
         "date_str": datetime.now(UTC).strftime("%B %d, %Y"),
-        "chat_url": f"{FRONTEND_URL}/chat",
-        "orders_url": f"{FRONTEND_URL}/orders",
+        "chat_url": chat_url,
+        "chat_label": chat_label,
+        "profile_url": _profile_url(),
         "delivered": delivered,
         **facts,
     }
@@ -218,16 +236,19 @@ def send_seller_sale_alert(seller_email: str, order: dict) -> bool:
     return _send_email(target_email, subject, html)
 
 
-def send_unread_message_email(buyer_email: str, message_snippet: str, item_name: str | None = None) -> bool:
+def send_unread_message_email(
+    buyer_email: str, message_snippet: str, item_name: str | None = None, item_id: str | None = None
+) -> bool:
     """Send an email alert to a buyer notifying them of unread messages from the seller."""
     subject = "New message from the seller" + (f" — {item_name}" if item_name else "")
-    chat_url = f"{FRONTEND_URL}/chat"
+    chat_url, chat_label = _chat_link(item_id)
 
     context = {
         "subject": subject,
         "message_snippet": message_snippet,
         "item_name": item_name,
         "chat_url": chat_url,
+        "chat_label": chat_label,
     }
     html = render_email_template("unread_message.html", context)
     return _send_email(buyer_email, subject, html)
@@ -237,6 +258,7 @@ def send_unread_digest_email(
     buyer_email: str,
     messages: list[dict],
     item_name: str | None = None,
+    item_id: str | None = None,
 ) -> bool:
     """Send ONE email covering every seller message queued for this buyer.
 
@@ -257,13 +279,14 @@ def send_unread_digest_email(
     else:
         subject = f"{count} new messages from the seller" + (f" — {item_name}" if item_name else "")
 
-    chat_url = f"{FRONTEND_URL}/chat"
+    chat_url, chat_label = _chat_link(item_id)
     context = {
         "subject": subject,
         "messages": bodies,
         "count": count,
         "item_name": item_name,
         "chat_url": chat_url,
+        "chat_label": chat_label,
     }
     html = render_email_template("unread_digest.html", context)
     return _send_email(buyer_email, subject, html)
