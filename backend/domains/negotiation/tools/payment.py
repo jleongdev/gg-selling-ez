@@ -208,6 +208,42 @@ def _join_and(items: list[str]) -> str:
 
 
 @tool
+def get_saved_shipping_details() -> str:
+    """
+    Look up the delivery details the buyer saved in their profile (SPEC-085).
+
+    Call this after payment, BEFORE asking the buyer for their name, phone or
+    address. If details are saved, show them and ask the buyer to confirm. Only
+    when the buyer confirms, pass them to `collect_shipping_info`. If nothing is
+    saved, ask the buyer for the missing details.
+
+    Returns:
+        The saved name, phone and address, or a note that none are saved
+    """
+    from domains.identity import IdentityService
+
+    user_id = context.get_user_id()
+    if not user_id:
+        return "ERROR: Cannot look up saved details - the account is not identified."
+    saved = IdentityService.get_shipping_profile(user_id) or {}
+    fields = {
+        "Name": saved.get("recipient_name"),
+        "Phone": saved.get("phone"),
+        "Address": saved.get("shipping_address"),
+    }
+    present = {k: v for k, v in fields.items() if v}
+    if not present:
+        return "NO SAVED DETAILS: the buyer has not saved delivery details. Ask for their name, phone and address."
+    lines = "\n".join(f"{k}: {v}" for k, v in present.items())
+    missing = [k.lower() for k, v in fields.items() if not v]
+    note = f"\nMissing: {', '.join(missing)}. Ask the buyer for these." if missing else ""
+    return (
+        "SAVED DETAILS (from the buyer's profile). Show them and ask the buyer to confirm before saving:\n"
+        f"{lines}{note}"
+    )
+
+
+@tool
 def collect_shipping_info(
     order_id: str,
     recipient_name: str = None,
@@ -286,6 +322,20 @@ def collect_shipping_info(
 
         if complete:
             logger.info(f"collect_shipping_info completed order_id={order_id}")
+            # The seller needs to know where to ship. Delivery is someone
+            # else's concern (webhooks sends it to the seller's Telegram).
+            from core import bus
+
+            bus.emit(
+                "order.shipping_confirmed",
+                order_id=order_id,
+                item_id=current.get("item_id"),
+                item_name=current.get("item_name") or "your item",
+                amount=current.get("amount"),
+                recipient_name=merged_name,
+                phone=merged_phone,
+                address=merged_address,
+            )
             return f"Shipping information saved! Your order will be shipped to:\n\n**{merged_name}**\n📞 {merged_phone}\n📍 {merged_address}\n\nYou'll receive updates when your item ships. Thank you for your purchase!"
 
         saved = _join_and(

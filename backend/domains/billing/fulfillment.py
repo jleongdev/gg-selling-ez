@@ -85,6 +85,35 @@ def _refund(payment_intent: str, reason: str = "duplicate") -> bool:
         return False
 
 
+def _shipping_prompt(user_id: str, item_name: str, amount: float) -> str:
+    """The post-payment message. SPEC-085: when the buyer saved delivery details
+    at onboarding, ask them to confirm those instead of asking for every field."""
+    from domains.identity import IdentityService
+
+    saved = IdentityService.get_shipping_profile(user_id) or {}
+    name, phone, address = saved.get("recipient_name"), saved.get("phone"), saved.get("shipping_address")
+    header = f"""🎉 Payment Confirmed!
+
+Thank you for purchasing {item_name} for RM{amount:.2f}!"""
+    if name and phone and address:
+        return f"""{header}
+
+I have these delivery details from your profile:
+Name: {name}
+Phone: {phone}
+Address: {address}
+
+Reply "yes" to ship it there, or send the correct details."""
+    return f"""{header}
+
+To complete your order, please provide your shipping details:
+1. Full Name (recipient)
+2. Phone Number
+3. Shipping Address
+
+Just reply with these details and I'll process your order right away!"""
+
+
 def _send_thank_you(
     user_id: str,
     item_name: str,
@@ -95,16 +124,7 @@ def _send_thank_you(
     seller_telegram_id: int | None = None,
 ):
     """Post + broadcast the post-purchase shipping-info prompt (once). Plain text without markdown formatting."""
-    thank_you_msg = f"""🎉 Payment Confirmed!
-
-Thank you for purchasing {item_name} for RM{amount:.2f}!
-
-To complete your order, please provide your shipping details:
-1. Full Name (recipient)
-2. Phone Number
-3. Shipping Address
-
-Just reply with these details and I'll process your order right away!"""
+    thank_you_msg = _shipping_prompt(user_id, item_name, amount)
     # Billing does not know the buyer has a conversation or Telegram seller alerts.
     # It states that the purchase completed; subscribers decide what that means.
     # `emit` never raises — a subscriber outage must not fail a settled payment.
@@ -275,11 +295,7 @@ def _finalize_won_sale(item_id, user_id, payment_intent, amount, item_name, buye
 
                 seller_row = SellerService.get_telegram_seller(seller_telegram_id, supabase_client=admin_supabase)
                 seller_email = (seller_row or {}).get("email") if isinstance(seller_row, dict) else None
-                if (
-                    isinstance(seller_email, str)
-                    and "@" in seller_email
-                    and not seller_email.startswith("TODO_SET_")
-                ):
+                if isinstance(seller_email, str) and "@" in seller_email and not seller_email.startswith("TODO_SET_"):
                     alert_targets.append(seller_email)
             except Exception as seller_err:
                 logger.debug(f"Could not resolve Telegram seller email for {seller_telegram_id}: {seller_err}")

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/lib/auth-context";
 import { AlertCircle, LogIn, UserPlus } from "lucide-react";
 import { AuthForm } from "@/components/auth/auth-form";
 
@@ -19,8 +21,16 @@ function safeNext(value: string | null): string {
 }
 
 export default function LoginPage() {
+  const router = useRouter();
+  const { user, loading } = useAuth();
   const [nextPath, setNextPath] = useState("/browse");
   const [callbackError, setCallbackError] = useState("");
+
+  // Already signed in: there is nothing to do here, so continue to `next`.
+  useEffect(() => {
+    if (loading || !user) return;
+    router.replace(safeNext(new URLSearchParams(window.location.search).get("next")));
+  }, [loading, user, router]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

@@ -37,6 +37,8 @@ from core.env import (
     USER_PKCE_COOKIE_NAME,
     USER_PKCE_TTL,
     USER_SESSION_TTL,
+    USER_SIGNUP_COOKIE_NAME,
+    USER_SIGNUP_TTL,
 )
 from core.logger import logger
 
@@ -355,3 +357,40 @@ def clear_pkce_cookie(response: Response) -> None:
     """Expire the PKCE cookie. The verifier is good for exactly one callback, so
     the return path drops it whether the exchange succeeded or not."""
     response.delete_cookie(key=USER_PKCE_COOKIE_NAME, path=USER_COOKIE_PATH, domain=USER_COOKIE_DOMAIN)
+
+
+def set_signup_cookie(response: Response, verifier: str | None, email: str) -> None:
+    """Remember a registration made in this browser.
+
+    The confirmation link comes back as `?code=` (PKCE, redeemable only with this
+    verifier) or `?token_hash=` (our templates). Either way, only the browser that
+    holds this cookie gets signed in by the link. Any other browser sees "email
+    confirmed, please sign in", so a forwarded or intercepted link never opens a
+    session somewhere else.
+    """
+    response.set_cookie(
+        key=USER_SIGNUP_COOKIE_NAME,
+        value=json.dumps({"v": verifier, "e": email}),
+        max_age=USER_SIGNUP_TTL,
+        httponly=True,
+        secure=USER_COOKIE_SECURE,
+        samesite=USER_COOKIE_SAMESITE,
+        path=USER_COOKIE_PATH,
+        domain=USER_COOKIE_DOMAIN,
+    )
+
+
+def read_signup_cookie(request: Request) -> tuple[str | None, str | None]:
+    """(verifier, email) from the sign-up cookie, or (None, None)."""
+    raw = request.cookies.get(USER_SIGNUP_COOKIE_NAME)
+    if not raw:
+        return None, None
+    try:
+        parsed = json.loads(raw)
+        return parsed.get("v"), parsed.get("e")
+    except (TypeError, ValueError, AttributeError):
+        return None, None
+
+
+def clear_signup_cookie(response: Response) -> None:
+    response.delete_cookie(key=USER_SIGNUP_COOKIE_NAME, path=USER_COOKIE_PATH, domain=USER_COOKIE_DOMAIN)

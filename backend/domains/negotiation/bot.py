@@ -34,6 +34,7 @@ from .knowledge import item_knowledge_card, turn_needs_vision
 from .link_guard import sanitize_payment_links, split_safe_prefix
 from .llm_factory import ProviderInfo, current_provider, get_chat_model, llm_session
 from .memory import ConversationMemory
+from .shipping_confirm import apply_saved_shipping_on_yes
 
 # Import Direct Tools (Unified Single-Agent Architecture - SPEC-079 / ADR-0026)
 from .tools.items import get_item_info, list_all_items, search_items
@@ -43,6 +44,7 @@ from .tools.payment import (
     cancel_payment_link,
     collect_shipping_info,
     create_checkout_link,
+    get_saved_shipping_details,
     web_search,
 )
 
@@ -153,10 +155,7 @@ async def transfer_to_human(reason: str, summary: str = "") -> str:
     except Exception as e:
         logger.warning(f"Failed to send human transfer email alert: {e}")
 
-    handoff = (
-        "I have escalated your request to the seller and our support team. "
-        "They will follow up with you shortly!"
-    )
+    handoff = "I have escalated your request to the seller and our support team. They will follow up with you shortly!"
     # Only for a meet-up: on a dispute or a plain "I want a human" the caveat is
     # noise, and noise in a tool result is the thing that makes models ignore it.
     if _is_cod_transfer(reason, summary):
@@ -176,6 +175,7 @@ customer_tools = [
     # Payment & fulfillment tools
     create_checkout_link,
     cancel_payment_link,
+    get_saved_shipping_details,
     collect_shipping_info,
     # Negotiation & guardrail tools
     evaluate_offer,
@@ -197,7 +197,7 @@ You are the Lead Negotiator and Customer Service AI for 'gg-selling-ez'.
 You have direct access to domain tools to assist buyers:
 1. `search_items` / `list_all_items` / `get_item_info`: For finding items, checking stock, and inspecting listing details.
 2. `create_checkout_link` / `cancel_payment_link`: For generating Stripe checkout links or cancelling active sessions.
-3. `collect_shipping_info`: For saving buyer delivery details (name, phone, address).
+3. `get_saved_shipping_details` / `collect_shipping_info`: For reading the delivery details the buyer saved in their profile, and saving the details for an order (name, phone, address).
 4. `check_user_orders`: To inspect past orders or check fulfillment status.
 5. `evaluate_offer`: To verify buyer price offers against minimum floor price guardrails.
 6. `assess_discount_eligibility`: To evaluate buyer reasons for custom discounts.
@@ -210,6 +210,7 @@ YOUR ROLE:
 - If the user asks about availability/items -> Use catalog search and lookup tools directly.
 - If the user asks about past orders or you need to check if they bought something -> Use `check_user_orders`.
 - If the deal is struck and price agreed upon -> Call `create_checkout_link`.
+- After purchase, call `get_saved_shipping_details` before asking for any delivery detail. If details are saved, show them and ask the buyer to confirm. When the buyer confirms ("yes", "correct", "ok"), call `collect_shipping_info` with those saved values. If the buyer gives different details, save what they gave.
 - If the user provides shipping details after purchase -> Call `collect_shipping_info`.
 - If the user asks to speak with a human, wants COD / a meet-up, or you cannot resolve an inquiry -> Call `transfer_to_human`.
 
@@ -221,6 +222,7 @@ IMPORTANT:
 - Verify you have the IDs before calling tools.
 """
 )
+
 
 def customer_prompt_for(info: ProviderInfo | None = None) -> str:
     """Return the system prompt for the cloud ILMU AI agent."""
@@ -284,19 +286,19 @@ def _extract_text_from_content(content) -> str:
 LANGUAGE_DIRECTIVES = {
     "ms": (
         "SYSTEM LANGUAGE DIRECTIVE:\n"
-        "The user's preferred language setting is Bahasa Melayu (ms).\n"
+        "The buyer is writing in Bahasa Melayu (ms).\n"
         "You MUST respond in natural, friendly Malaysian Bahasa Melayu (santai dan mesra). "
         "Do not default to English. Negotiate, answer questions, and converse entirely in Bahasa Melayu."
     ),
     "zh": (
         "SYSTEM LANGUAGE DIRECTIVE:\n"
-        "The user's preferred language setting is Simplified Chinese (zh).\n"
+        "The buyer is writing in Chinese (zh).\n"
         "You MUST respond in natural, friendly Simplified Chinese (简体中文). "
         "Do not default to English. Negotiate, answer questions, and converse entirely in Simplified Chinese."
     ),
     "en": (
         "SYSTEM LANGUAGE DIRECTIVE:\n"
-        "The user's preferred language setting is English (en).\n"
+        "The buyer is writing in English (en).\n"
         "You MUST respond in natural, friendly Malaysian English / Manglish."
     ),
 }
@@ -380,6 +382,7 @@ def _build_messages(
     files: list = None,
     language: str = None,
     history_data: list[dict] | None = None,
+    system_note: str | None = None,
 ) -> list:
     """
     Build the LangChain message list (history + the new human turn) for an agent call.
@@ -404,7 +407,10 @@ def _build_messages(
         else:
             _replay_ai_turn(messages, msg, with_trace=index in traced)
 
-    target_lang = (language or get_user_language() or "en").lower().strip()
+    # Reply in the buyer's own language; the profile setting is only the fallback.
+    from .language import conversation_language
+
+    target_lang = conversation_language(message, history_data, language or get_user_language())
     lang_directive = LANGUAGE_DIRECTIVES.get(target_lang, LANGUAGE_DIRECTIVES["en"])
     should_inject_lang = (language is not None) or (target_lang in ("ms", "zh"))
 
@@ -455,6 +461,9 @@ Buyer: {message}"""
                 input_message = f"Buyer: {message}"
     elif should_inject_lang:
         input_message = f"{lang_directive}\n\nBuyer: {message}"
+
+    if system_note:
+        input_message = f"{system_note}\n\n{input_message}"
 
     # Handle files (multimodal - user uploads + item images)
     content_parts = [{"type": "text", "text": input_message}]
@@ -514,7 +523,8 @@ async def chat(
     logger.info(f"Customer Agent processing message for user {user_id} (lang={language or 'en'})...")
     async with llm_session() as provider:
         logger.info(f"Turn served by {provider.provider} ({provider.model})")
-        messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history)
+        note = await asyncio.to_thread(apply_saved_shipping_on_yes, user_id, item_id, message)
+        messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history, note)
         result = await _get_customer_agent().ainvoke({"messages": messages})
         agent_response = _extract_text_from_content(result["messages"][-1].content)
         trace = extract_tool_trace(result.get("messages"))
@@ -536,6 +546,7 @@ TOOL_STATUS_TEXT = {
     "create_checkout_link": "Generating payment link...",
     "cancel_payment_link": "Cancelling your payment link...",
     "collect_shipping_info": "Saving your shipping details...",
+    "get_saved_shipping_details": "Checking your saved details...",
     "check_user_orders": "Checking your orders...",
     "evaluate_offer": "Evaluating your offer...",
     "web_search": "Searching the market...",
@@ -641,7 +652,8 @@ async def chat_stream(
         # attribution chip while the answer is still generating.
         yield {"provider": provider.as_metadata()}
 
-        messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history)
+        note = await asyncio.to_thread(apply_saved_shipping_on_yes, user_id, item_id, message)
+        messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history, note)
         async for chunk, _metadata in _get_customer_agent().astream({"messages": messages}, stream_mode="messages"):
             # A tool's result is not forwarded to the buyer, but it is half of
             # the trace this turn gets stored with.

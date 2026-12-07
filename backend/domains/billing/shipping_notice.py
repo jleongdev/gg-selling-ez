@@ -23,6 +23,7 @@ def shipment_summary(order: dict) -> dict:
     return {
         "item_name": order.get("item_name") or "your order",
         "order_id": order.get("id") or order.get("order_id"),
+        "item_id": order.get("item_id"),
         "courier": courier,
         "tracking_number": tracking_number,
         "tracking_url": order.get("tracking_url") or resolve_tracking_url(courier, tracking_number),

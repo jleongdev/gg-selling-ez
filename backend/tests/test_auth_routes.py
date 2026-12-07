@@ -226,11 +226,13 @@ async def test_oauth_start_refuses_an_offsite_next(client):
 
 
 async def test_callback_without_a_verifier_sets_no_session(client, fake_auth):
-    """A code that did not start here is not redeemable. That is PKCE."""
+    """A code that did not start here is not redeemable. That is PKCE. GoTrue
+    only issues one after verifying an emailed link, so the visitor is told the
+    address is confirmed and asked to sign in — without a session."""
     res = await client.get("/auth/callback?code=stolen-code", follow_redirects=False)
 
     assert res.status_code == 302
-    assert "/login?error=link_invalid" in res.headers["location"]
+    assert res.headers["location"].endswith("/confirm?status=confirmed")
     assert not [c for c in res.headers.get_list("set-cookie") if c.startswith(f"{USER_COOKIE_NAME}=")]
     fake_auth.auth.exchange_code_for_session.assert_not_called()
 
@@ -257,9 +259,14 @@ async def test_callback_exchanges_a_code_and_lands_in_the_spa(client, fake_auth)
 async def test_callback_verifies_an_email_token_hash(client, fake_auth):
     fake_auth.auth.verify_otp.return_value = SimpleNamespace(session=make_session("user-3"))
 
-    res = await client.get("/auth/callback?token_hash=abc&type=signup", follow_redirects=False)
+    res = await client.get(
+        "/auth/callback?token_hash=abc&type=signup",
+        cookies={"nl_signup": _signup_cookie(None, "buyer@example.com")},
+        follow_redirects=False,
+    )
 
     assert res.status_code == 302
+    assert res.headers["location"].endswith("/confirm?status=confirmed&signed_in=1")
     assert [c for c in res.headers.get_list("set-cookie") if c.startswith(f"{USER_COOKIE_NAME}=")]
     fake_auth.auth.verify_otp.assert_called_once_with({"token_hash": "abc", "type": "signup"})
 
@@ -422,3 +429,84 @@ def test_user_payload_passes_a_provider_photo_through():
     user = SimpleNamespace(id="u-1", email="b@example.com", user_metadata={"avatar_url": google})
 
     assert auth_routes._user_payload(user)["user_metadata"] == {"avatar_url": google}
+
+
+# ---------------------------------------------------------------------------
+# Sign-up confirmation: only the registering browser is signed in
+# ---------------------------------------------------------------------------
+
+
+def _signup_cookie(verifier, email) -> str:
+    """The value as Starlette's set_cookie writes it (RFC 6265 quoted)."""
+    import json
+    from http.cookies import _quote
+
+    return _quote(json.dumps({"v": verifier, "e": email}))
+
+
+def _has_session(res) -> bool:
+    return any(c.startswith(f"{USER_COOKIE_NAME}=") for c in res.headers.get_list("set-cookie"))
+
+
+async def test_register_remembers_the_browser_with_the_pkce_verifier(client, fake_auth):
+    fake_auth.auth.sign_up.return_value = SimpleNamespace(session=None)
+    fake_auth.auth._storage_key = "sb-test-auth-token"
+    fake_auth.auth._storage.get_item.return_value = "verifier-123"
+
+    res = await client.post("/auth/register", json={"email": "New@Example.com", "password": "hunter2"})
+
+    raw = next(c for c in res.headers.get_list("set-cookie") if c.startswith("nl_signup="))
+    assert "HttpOnly" in raw
+    assert "verifier-123" in raw and "new@example.com" in raw
+    fake_auth.auth._storage.get_item.assert_called_once_with("sb-test-auth-token-code-verifier")
+
+
+async def test_a_confirmation_code_in_the_registering_browser_signs_in(client, fake_auth):
+    fake_auth.auth.exchange_code_for_session.return_value = SimpleNamespace(session=make_session("user-5"))
+
+    res = await client.get(
+        "/auth/callback?code=confirm-code",
+        cookies={"nl_signup": _signup_cookie("verifier-123", "buyer@example.com")},
+        follow_redirects=False,
+    )
+
+    assert res.headers["location"].endswith("/confirm?status=confirmed&signed_in=1")
+    assert _has_session(res)
+    assert fake_auth.auth.exchange_code_for_session.call_args[0][0]["code_verifier"] == "verifier-123"
+    cleared = next(c for c in res.headers.get_list("set-cookie") if c.startswith("nl_signup="))
+    assert "Max-Age=0" in cleared or "expires=" in cleared.lower()
+
+
+async def test_a_token_hash_confirmed_in_another_browser_opens_no_session(client, fake_auth):
+    fake_auth.auth.verify_otp.return_value = SimpleNamespace(session=make_session("user-3"))
+
+    res = await client.get("/auth/callback?token_hash=abc&type=signup", follow_redirects=False)
+
+    assert res.headers["location"].endswith("/confirm?status=confirmed")
+    assert not _has_session(res)
+
+
+async def test_a_signup_cookie_for_another_address_opens_no_session(client, fake_auth):
+    fake_auth.auth.verify_otp.return_value = SimpleNamespace(session=make_session("user-3"))
+
+    res = await client.get(
+        "/auth/callback?token_hash=abc&type=signup",
+        cookies={"nl_signup": _signup_cookie(None, "someone-else@example.com")},
+        follow_redirects=False,
+    )
+
+    assert res.headers["location"].endswith("/confirm?status=confirmed")
+    assert not _has_session(res)
+
+
+async def test_a_rejected_confirmation_code_lands_on_login(client, fake_auth):
+    fake_auth.auth.exchange_code_for_session.side_effect = Exception("invalid flow state")
+
+    res = await client.get(
+        "/auth/callback?code=used-code",
+        cookies={"nl_signup": _signup_cookie("verifier-123", "buyer@example.com")},
+        follow_redirects=False,
+    )
+
+    assert "/login?error=link_invalid" in res.headers["location"]
+    assert not _has_session(res)

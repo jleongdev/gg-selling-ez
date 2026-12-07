@@ -143,6 +143,11 @@ USER_SESSION_TTL = int(os.getenv("USER_SESSION_TTL", str(30 * 24 * 3600)))
 USER_CSRF_COOKIE_NAME = os.getenv("USER_CSRF_COOKIE_NAME", "nl_csrf")
 USER_PKCE_COOKIE_NAME = os.getenv("USER_PKCE_COOKIE_NAME", "nl_pkce")
 USER_PKCE_TTL = int(os.getenv("USER_PKCE_TTL", "600"))
+# Sign-up confirmation: the PKCE verifier and email of a registration made in
+# this browser, so the emailed link can sign in only the browser that asked.
+# Lives as long as Supabase's confirmation link (24 hours by default).
+USER_SIGNUP_COOKIE_NAME = os.getenv("USER_SIGNUP_COOKIE_NAME", "nl_signup")
+USER_SIGNUP_TTL = int(os.getenv("USER_SIGNUP_TTL", "86400"))
 
 # CSRF double-submit cookie configuration (admin console only).
 CSRF_COOKIE_NAME = os.getenv("CSRF_COOKIE_NAME", "csrf_token")

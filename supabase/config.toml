@@ -88,7 +88,7 @@ enabled = false
 # what staging gets. `supabase config push --project-ref <ref>` deep-merges the
 # matching [remotes.*] block over it — prod is locked down below.
 [remotes.prod]
-project_id = "umtsegjkgpfefjvhyysh"
+project_id = "paleldioswsoymyrbmaf"  # gg-selling-ez-prod
 
 [remotes.prod.auth]
 # Production auth never redirects to a dev origin. Only the real domain and its

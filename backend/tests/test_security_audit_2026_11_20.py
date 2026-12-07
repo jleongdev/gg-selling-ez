@@ -1,6 +1,7 @@
 """TDD regression tests for SPEC-116 (2026-11-20 White-Box Security Audit, SEC-16..SEC-25)."""
 
 import io
+import json
 import threading
 import time
 from types import SimpleNamespace
@@ -226,7 +227,14 @@ async def test_sec17_signup_callback_session_is_not_a_recovery_session(client, m
     fake_auth.auth.verify_otp.return_value = SimpleNamespace(session=_make_supabase_session("user-3"))
     monkeypatch.setattr(auth_routes, "new_user_client", lambda: fake_auth)
 
-    cb = await client.get("/auth/callback?token_hash=abc&type=signup", follow_redirects=False)
+    # Signed in only in the registering browser, which holds the sign-up cookie.
+    from http.cookies import _quote
+
+    email = fake_auth.auth.verify_otp.return_value.session.user.email
+    signup = _quote(json.dumps({"v": None, "e": email}))
+    cb = await client.get(
+        "/auth/callback?token_hash=abc&type=signup", cookies={"nl_signup": signup}, follow_redirects=False
+    )
     raw_sid = next(c for c in cb.headers.get_list("set-cookie") if c.startswith(f"{USER_COOKIE_NAME}="))
     sid = raw_sid.split(";")[0].split("=", 1)[1]
     assert not read_session(sid).get("is_recovery")

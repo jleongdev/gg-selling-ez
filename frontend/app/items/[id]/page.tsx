@@ -113,7 +113,7 @@ function ItemDetail({ item }: ItemDetailProps) {
                 className="btn-secondary inline-flex items-center justify-center gap-2 px-6 py-3 text-center font-semibold"
               >
                 <MessageCircle size={18} aria-hidden="true" />
-                Negotiate with AI
+                Negotiate with sales agent
               </Link>
             </div>
             {error && (

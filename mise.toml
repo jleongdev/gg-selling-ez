@@ -101,11 +101,17 @@ run = "python scripts/dev_ports.py resolve"
 [tasks."dev:all"]
 description = "Run all services concurrently on free ports"
 depends = ["dev:ports"]
-run = [{ tasks = ["dev:redis", "dev:mailpit", "dev:backend", "dev:frontend"] }]
+run = [{ tasks = ["dev:redis", "dev:mailpit", "dev:backend", "dev:frontend", "dev:telegram"] }]
 
 [tasks."dev"]
 description = "Run complete development stack"
 run = "mise run dev:all"
+
+# Telegram cannot reach localhost: poll the dev bot and forward each update to
+# the local /webhooks/telegram route (scripts/telegram_dev_poller.py).
+[tasks."dev:telegram"]
+description = "Forward the dev Telegram bot's updates to the local backend (long polling, no tunnel)"
+run = "infisical run --env=dev --path=/Backend -- python -u scripts/telegram_dev_poller.py"
 
 [tasks."dev:ports:show"]
 description = "Show the ports the current dev stack uses"

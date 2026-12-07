@@ -56,9 +56,9 @@ def test_send_seller_sale_alert_success():
         assert "RM150.00" in payload["html"]
         assert "buyer@example.com" in payload["html"]
         # Brand styling assertions
-        assert "#4f46e5" in payload["html"]
+        assert "#7f5539" in payload["html"]
         assert "#f97316" not in payload["html"]
-        assert "color: #ffffff" in payload["html"]
+        assert "color: #fdfbf7" in payload["html"]
         assert "Item sold" in payload["html"]
 
 
@@ -166,11 +166,11 @@ def test_send_human_transfer_alert_success():
         payload = call_args.kwargs.get("json") or call_args[1].get("json")
         assert "user_test_456" in payload["html"]
         assert "🚨" not in payload["subject"]
-        assert "Needs your response" in payload["html"]
+        assert "Needs your reply" in payload["html"]
         assert "Customer wants to speak to manager" in payload["html"]
         assert "/chats?user=user_test_456" in payload["html"]
         assert "_console" not in payload["html"]
-        assert "#4f46e5" in payload["html"]
+        assert "#7f5539" in payload["html"]
 
 
 def test_send_email_gracefully_handles_no_api_key(monkeypatch):
@@ -251,7 +251,7 @@ def test_render_email_template_all_templates():
     assert "Can we meet tomorrow?" in digest
     assert "Or Friday?" in digest
     # Same gg-selling-ez Indigo vocabulary as every other template.
-    assert "#4f46e5" in digest
+    assert "#7f5539" in digest
 
     transfer = email_service.render_email_template(
         "human_transfer_alert.html",
@@ -265,7 +265,7 @@ def test_render_email_template_all_templates():
             "date_str": "September 05, 2026 12:00 UTC",
         },
     )
-    assert "Needs your response" in transfer
+    assert "Needs your reply" in transfer
     assert "usr_123" in transfer
     assert "Technical inquiry" in transfer
     assert "User wants specs" in transfer
@@ -321,6 +321,7 @@ def _facts(order: dict) -> dict:
 
 SHIPPED_ORDER = {
     "id": "order-777",
+    "item_id": "item-777",
     "item_name": "Casio VX-4",
     "courier": "J&T Express",
     "tracking_number": "630123456789",
@@ -372,6 +373,8 @@ def test_send_shipment_notice_falls_back_to_the_chat_when_there_is_no_link():
         assert "Some Local Bike Guy" in html
         assert "Track your parcel" not in html
         assert "Open chat" in html
+        # The storefront chat lives under the item; there is no /chat page.
+        assert "/items/item-777/chat" in html
 
 
 def test_send_shipment_notice_words_a_delivery_as_a_delivery():
@@ -530,3 +533,29 @@ def test_admin_alerts_go_to_admin_notify_email(monkeypatch):
 
         email_service.send_human_transfer_alert(user_id="u1", reason="wants a human")
         assert mock_client.post.call_args.kwargs["json"]["to"] == ["ops@example.com"]
+
+
+def test_chat_links_point_at_real_storefront_pages():
+    """/chat and /orders do not exist in the storefront; links must not 404."""
+    assert email_service._chat_link("abc")[0].endswith("/items/abc/chat")
+    url, label = email_service._chat_link(None)
+    assert url.endswith("/browse") and label == "Open gg-selling-ez"
+    assert email_service._profile_url().endswith("/profile")
+
+
+def test_rendered_emails_carry_no_internal_comments_or_old_brand():
+    html = email_service.render_email_template(
+        "purchase_receipt.html",
+        {
+            "subject": "Paid",
+            "item_name": "Desk Lamp",
+            "amount": 75,
+            "order_id": "o-1",
+            "date_str": "December 7, 2026",
+            "chat_url": "https://x/items/1/chat",
+            "profile_url": "https://x/profile",
+        },
+    )
+    assert "<!--" not in html.split("<body", 1)[0] or "supabase" not in html
+    assert "#4f46e5" not in html and "Zero-friction" not in html
+    assert "RM75.00" in html and "Open chat" in html

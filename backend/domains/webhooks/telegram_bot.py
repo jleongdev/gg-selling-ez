@@ -51,11 +51,19 @@ def _menu_markup(item_count: int) -> dict:
         rows.append([("Check Status", "menu:status")])
         rows.append([("Edit Listing", "menu:edit")])
         rows.append([("Delete Listing", "menu:delete")])
+        rows.append([("Mark as Shipped", "menu:ship")])
     return _keyboard(rows)
 
 
-async def _send(chat_id: int, text: str, markup: dict | None = None) -> None:
-    await send_message(chat_id, text, reply_markup=markup)
+async def _send(chat_id: int, text: str, markup: dict | None = None, parse_mode: str | None = None) -> int | None:
+    """Send a message; returns its message_id when Telegram gives one."""
+    result = await (
+        send_message(chat_id, text, reply_markup=markup, parse_mode=parse_mode)
+        if parse_mode
+        else send_message(chat_id, text, reply_markup=markup)
+    )
+    message_id = result.get("message_id") if isinstance(result, dict) else None
+    return message_id if isinstance(message_id, int) else None
 
 
 def _onboarding_complete(seller: dict | None) -> bool:
@@ -319,6 +327,9 @@ async def process_update(update: dict) -> None:
                 "mgmt_edit_confirm",
                 "mgmt_delete_pick",
                 "mgmt_delete_confirm",
+                "mgmt_ship_pick",
+                "mgmt_ship_details",
+                "mgmt_ship_confirm",
             ):
                 from domains.webhooks.telegram_listing import handle_callback
 
@@ -327,6 +338,9 @@ async def process_update(update: dict) -> None:
                 "menu:status",
                 "menu:edit",
                 "menu:delete",
+                "menu:ship",
+                "mgmt:confirm_ship",
+                "mgmt:back_to_menu",
                 "mgmt:confirm_edit",
                 "mgmt:confirm_delete",
                 "mgmt:cancel",

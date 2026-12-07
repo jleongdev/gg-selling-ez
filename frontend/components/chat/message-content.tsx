@@ -11,6 +11,29 @@ import { formatMYR } from "@/lib/format";
 
 const ALLOWED_LINK_HOSTS = new Set(["checkout.stripe.com", "buy.stripe.com"]);
 
+// Courier tracking pages (backend/domains/catalog/shipping.py). These render
+// as plain links, never as a payment card.
+const TRACKING_HOSTS = new Set([
+  "www.jtexpress.my",
+  "track.pos.com.my",
+  "www.ninjavan.co",
+  "www.citylinkexpress.com",
+  "ecommerceportal.dhl.com",
+  "www.flashexpress.my",
+  "web.gdexpress.com",
+  "spx.com.my",
+]);
+
+function safeTrackingUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:") return null;
+    return TRACKING_HOSTS.has(url.hostname.toLowerCase()) ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function safeStripeUrl(raw: string): string | null {
   try {
     const url = new URL(raw);
@@ -78,22 +101,33 @@ export function MessageContent({
 }) {
   const text = tidy(content);
   const nodes: ReactNode[] = [];
+  // Text and inline links between cards; flushed into one block at a card.
+  let line: ReactNode[] = [];
   let buffer = "";
   let last = 0;
   let match: RegExpExecArray | null;
   LINK_PATTERN.lastIndex = 0;
 
+  const pushText = () => {
+    if (buffer) line.push(buffer);
+    buffer = "";
+  };
+
   // Plain text is flushed only around a card, so line breaks stay intact.
   const flush = () => {
-    const value = buffer.replace(/^\s*\n|\n\s*$/g, "");
-    if (value.trim()) {
+    pushText();
+    if (line.length && typeof line[0] === "string") line[0] = line[0].replace(/^\s*\n/, "");
+    const end = line.length - 1;
+    if (end >= 0 && typeof line[end] === "string") line[end] = (line[end] as string).replace(/\n\s*$/, "");
+    const hasContent = line.some((part) => (typeof part === "string" ? part.trim() : true));
+    if (hasContent) {
       nodes.push(
         <span key={`t${nodes.length}`} className="block whitespace-pre-line">
-          {value}
+          {line}
         </span>,
       );
     }
-    buffer = "";
+    line = [];
   };
 
   while ((match = LINK_PATTERN.exec(text)) !== null) {
@@ -121,6 +155,24 @@ export function MessageContent({
       const price = priceFrom(markdownLabel) ?? priceFrom(before) ?? fallbackPrice;
       flush();
       nodes.push(<BuyNowCard key={`c${start}`} href={href} price={price} />);
+      continue;
+    }
+
+    const tracking = safeTrackingUrl(rawUrl);
+    if (tracking) {
+      pushText();
+      line.push(
+        <a
+          key={`l${start}`}
+          href={tracking}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold underline underline-offset-2"
+        >
+          {markdownLabel ?? "Track your parcel"}
+        </a>,
+      );
+      buffer += trailing;
       continue;
     }
 

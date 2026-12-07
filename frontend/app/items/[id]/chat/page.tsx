@@ -20,6 +20,7 @@ import { useAuth } from "@/lib/auth-context";
 import {
   getChatHistory,
   getChatSettings,
+  getMyOrders,
   markRead,
   sendTyping,
   type ChatMessage,
@@ -84,6 +85,10 @@ export default function ChatPage({
   const [discountedPrice, setDiscountedPrice] = useState<number | null>(null);
   const [aiEnabled, setAiEnabled] = useState(true);
   const [sellerTyping, setSellerTyping] = useState(false);
+  // The buyer of a sold item keeps the chat: the agent still needs their
+  // delivery confirmation after payment. Everyone else sees it closed.
+  const [purchased, setPurchased] = useState(false);
+  const [orderStatus, setOrderStatus] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -136,6 +141,24 @@ export default function ChatPage({
       cancelled = true;
     };
   }, [userId, item, remember]);
+
+  // --- Did this buyer purchase the item? -----------------------------------
+  const itemSold = item ? isSold(item) : false;
+  useEffect(() => {
+    if (!userId || !itemSold) return;
+    let cancelled = false;
+    getMyOrders(userId)
+      .then(({ orders }) => {
+        if (cancelled) return;
+        const mine = orders.find((order) => order.item_id === itemUuid);
+        setPurchased(Boolean(mine));
+        setOrderStatus(mine?.status ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, itemSold, itemUuid]);
 
   // --- Live notifications (new messages, typing) ---------------------------
   useEffect(() => {
@@ -291,7 +314,7 @@ export default function ChatPage({
           onDiscount: (price) => setDiscountedPrice(price),
           onError: (message) => setErrorText(message),
           onTurnTimeout: () =>
-            setErrorText("The AI ran out of time on that reply. Try again."),
+            setErrorText("The sales agent ran out of time on that reply. Try again."),
         },
         controller.signal,
       );
@@ -382,7 +405,7 @@ export default function ChatPage({
       <div className="mx-auto max-w-md py-12">
         <h1 className="text-2xl font-bold text-ink">Sign in to negotiate</h1>
         <p className="mt-2 text-sm text-coffee">
-          The AI seller needs to know who it is talking to. Sign in or create an
+          The sales agent needs to know who it is talking to. Sign in or create an
           account to chat about this item.
         </p>
         <div className="mt-6 flex gap-3">
@@ -410,6 +433,9 @@ export default function ChatPage({
   const localized = localizedItem(item, "en");
   const [cover] = parseImages(item);
   const sold = isSold(item);
+  // Sold to someone else: negotiation is closed. Sold to this buyer: the chat
+  // stays open for delivery details and order questions.
+  const closed = sold && !purchased;
   const currentPrice = discountedPrice ?? effectivePrice(item);
   const canSend = !sending && cooldown === 0 && draft.trim().length > 0;
   // Show the "thinking" bubble until reply text arrives, or while a tool runs.
@@ -448,7 +474,7 @@ export default function ChatPage({
         <div className="min-w-0 flex-1 basis-40">
           <h1 className="truncate text-lg font-bold text-ink">{localized.name}</h1>
           <p className="text-sm text-coffee">
-            Listed {formatMYR(item.price)} · negotiating with the AI seller
+            Listed {formatMYR(item.price)} · negotiating with the sales agent
           </p>
         </div>
         <div className="flex w-full items-center justify-between gap-3 sm:block sm:w-auto sm:text-right">
@@ -501,7 +527,7 @@ export default function ChatPage({
           <p className="flex items-start gap-2 border border-tan bg-sand px-4 py-3 text-sm text-ink">
             <Bot size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-coffee" />
             <span>
-              Ask the AI seller anything about this item, or send an offer. It
+              Ask the sales agent anything about this item, or send an offer. It
               replies in English, Malay or Chinese.
             </span>
           </p>
@@ -535,7 +561,7 @@ export default function ChatPage({
                   ) : (
                     <>
                       <Bot size={12} aria-hidden="true" />
-                      AI seller
+                      Sales agent
                     </>
                   )}
                 </div>
@@ -547,7 +573,7 @@ export default function ChatPage({
           {showThinking && (
             <li className="chat-bubble chat-bubble--seller">
               <span className="chat-muted">
-                {statusLabel || "AI cooking..."}
+                {statusLabel || "Sales agent is typing…"}
               </span>
             </li>
           )}
@@ -573,9 +599,15 @@ export default function ChatPage({
       {(discountedPrice !== null || sold) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border border-coffee bg-sand px-4 py-3">
           <p className="text-sm font-semibold text-ink">
-            {sold
-              ? "This item is sold — negotiation is closed."
-              : `Agreed price: ${formatMYR(currentPrice)}`}
+            {purchased
+              ? orderStatus === "shipped" || orderStatus === "delivered"
+                ? "Your order has shipped. Ask here if you have any questions."
+                : orderStatus === "confirmed"
+                  ? "Your order is confirmed. The seller is preparing it for shipping."
+                  : "You bought this item. Reply here to confirm your delivery details."
+              : sold
+                ? "This item is sold — negotiation is closed."
+                : `Agreed price: ${formatMYR(currentPrice)}`}
           </p>
           {!sold && (
             <button
@@ -601,19 +633,21 @@ export default function ChatPage({
           className="input-base flex-1"
           value={draft}
           placeholder={
-            sold
+            closed
               ? "This item is sold"
+              : purchased
+                ? "Reply to the sales agent"
               : cooldown > 0
                 ? `Wait ${cooldown}s before the next message`
                 : "Send a message or an offer, e.g. 40"
           }
           onChange={(event) => onDraftChange(event.target.value)}
-          disabled={sending || sold || cooldown > 0}
+          disabled={sending || closed || cooldown > 0}
         />
         <button
           type="submit"
           className="btn-primary inline-flex items-center gap-2 px-5 py-2 font-semibold"
-          disabled={!canSend || sold}
+          disabled={!canSend || closed}
         >
           {sending ? (
             <Loader2 size={16} className="animate-spin" aria-hidden="true" />
