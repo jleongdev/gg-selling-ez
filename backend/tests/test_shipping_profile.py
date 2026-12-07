@@ -2,6 +2,8 @@
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from domains.billing import fulfillment
 from domains.identity.services import IdentityService
 from domains.negotiation import context
@@ -250,6 +252,7 @@ def test_yes_without_complete_saved_details_does_nothing(monkeypatch):
     monkeypatch.setattr(
         IdentityService, "get_shipping_profile", staticmethod(lambda uid, **_: {**SAVED, "phone": None})
     )
+    monkeypatch.setattr(shipping_confirm, "extract_shipping_from_chat", lambda *_: None)
 
     assert shipping_confirm.apply_saved_shipping_on_yes("user-1", "item-1", "yes") is None
 
@@ -263,3 +266,84 @@ def test_seller_is_not_notified_without_all_details(monkeypatch):
     monkeypatch.setattr("domains.webhooks.telegram_client.send_message", send)
     pn._on_shipping_confirmed(order_id="o", item_id="i", recipient_name=None, phone=None, address=None)
     send.assert_not_awaited()
+
+
+# --- SPEC-091: details typed in the chat --------------------------------------
+
+BUYER_CHAT = [
+    "Lim Excelyynx",
+    "0123456788",
+    "Regina Residence Usj 1, Regina, Jalan Subang Permai",
+    "Yup confirm",
+]
+
+
+def test_yes_saves_details_the_buyer_typed_in_chat(monkeypatch):
+    """Prod: the buyer typed name, phone and address, confirmed twice, and the
+    model said "Your order is all set" without saving anything."""
+    _orders(
+        monkeypatch,
+        [{"id": "ord-7", "item_id": "item-1", "status": "pending_info", "created_at": "2026-12-07T12:25:20Z"}],
+    )
+    monkeypatch.setattr(IdentityService, "get_shipping_profile", staticmethod(lambda uid, **_: {}))
+    monkeypatch.setattr(shipping_confirm, "_buyer_messages_since", lambda uid, since: BUYER_CHAT)
+
+    class FakeModel:
+        def invoke(self, _messages):
+            from types import SimpleNamespace
+
+            return SimpleNamespace(
+                content='{"recipient_name": "Lim Excelyynx", "phone": "0123456788", '
+                '"address": "Regina Residence Usj 1, Regina, Jalan Subang Permai"}'
+            )
+
+    monkeypatch.setattr("domains.negotiation.llm_factory.get_chat_model", lambda **_: FakeModel())
+    calls = []
+
+    class FakeTool:
+        @staticmethod
+        def func(**kwargs):
+            calls.append(kwargs)
+            return "Shipping information saved! ..."
+
+    monkeypatch.setattr("domains.negotiation.tools.payment.collect_shipping_info", FakeTool)
+
+    note = shipping_confirm.apply_saved_shipping_on_yes("user-1", "item-1", "Yup confirm")
+
+    assert calls == [
+        {
+            "order_id": "ord-7",
+            "recipient_name": "Lim Excelyynx",
+            "phone": "0123456788",
+            "address": "Regina Residence Usj 1, Regina, Jalan Subang Permai",
+        }
+    ]
+    assert note and "ALREADY saved" in note
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"recipient_name": "Someone Else", "phone": "0123456788", "address": "Regina Residence Usj 1, Regina"},
+        {"recipient_name": "Lim Excelyynx", "phone": "0199999999", "address": "Regina Residence Usj 1, Regina"},
+        {"recipient_name": "Lim Excelyynx", "phone": "0123456788", "address": "1 Invented Road, Penang"},
+        {"recipient_name": "Lim Excelyynx", "phone": "0123456788", "address": None},
+        {"recipient_name": "Lim Excelyynx", "phone": "12345", "address": "Regina Residence Usj 1, Regina"},
+    ],
+)
+def test_extracted_values_must_come_from_what_the_buyer_typed(raw):
+    assert shipping_confirm._valid_details(raw, "\n".join(BUYER_CHAT)) is None
+
+
+def test_extracted_values_that_match_the_chat_pass():
+    raw = {
+        "recipient_name": "Lim Excelyynx",
+        "phone": "+60 12-345 6788",
+        "address": "Regina Residence Usj 1, Regina, Jalan Subang Permai",
+    }
+    assert shipping_confirm._valid_details(raw, "\n".join(BUYER_CHAT)) is not None
+
+
+def test_confirm_phrases_count_as_yes():
+    for text in ("Yup confirm", "Yes confirm", "confirm", "ok", "betul", "确认"):
+        assert shipping_confirm.is_plain_affirmative(text), text
