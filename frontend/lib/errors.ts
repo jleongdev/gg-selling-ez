@@ -7,9 +7,10 @@ export class ApiError extends Error {
   retryAfterSeconds?: number;
 
   constructor(status: number, detail: unknown) {
+    // i18n-ignore: English fallback; pages pass it through serverMessage().
     const message = detailToMessage(detail) ?? `Request failed (${status})`;
     super(message);
-    this.name = "ApiError";
+    this.name = "ApiError"; // i18n-ignore: class name, not text
     this.status = status;
     this.detail = detail;
     if (

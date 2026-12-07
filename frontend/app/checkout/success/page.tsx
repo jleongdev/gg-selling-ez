@@ -6,6 +6,7 @@ import { AlertCircle, CheckCircle, Loader2, MessageCircle, Store } from "lucide-
 import { useAuth } from "@/lib/auth-context";
 import { confirmPayment } from "@/lib/chat";
 import { ApiError } from "@/lib/errors";
+import { serverMessage, useI18n } from "@/lib/i18n";
 
 type Phase = "checking" | "confirmed" | "pending" | "error";
 
@@ -14,6 +15,7 @@ type Phase = "checking" | "confirmed" | "pending" | "error";
 // fallback that verifies the session with Stripe if the webhook is late.
 export default function CheckoutSuccessPage() {
   const { user, loading } = useAuth();
+  const { locale, t } = useI18n();
   const [phase, setPhase] = useState<Phase>("checking");
   const [message, setMessage] = useState("");
   const [itemId, setItemId] = useState<string | null>(null);
@@ -40,7 +42,7 @@ export default function CheckoutSuccessPage() {
       .catch((caught) => {
         setPhase("error");
         setMessage(
-          caught instanceof ApiError ? caught.message : "Could not verify the payment.",
+          serverMessage(locale, caught instanceof ApiError ? caught.message : undefined, t("checkout.verifyFailed")),
         );
       });
   }, [loading, user]);
@@ -50,7 +52,7 @@ export default function CheckoutSuccessPage() {
       {phase === "checking" && (
         <p className="flex items-center gap-2 text-ink">
           <Loader2 size={18} className="animate-spin" aria-hidden="true" />
-          Confirming your payment…
+          {t("checkout.confirming")}
         </p>
       )}
 
@@ -58,17 +60,14 @@ export default function CheckoutSuccessPage() {
         <>
           <h1 className="flex items-center gap-2 text-2xl font-bold text-ink">
             <CheckCircle size={24} aria-hidden="true" />
-            Payment received
+            {t("checkout.received")}
           </h1>
           <p className="mt-2 text-sm text-coffee">
             {phase === "confirmed"
-              ? "Thank you! Your order is confirmed. The seller has been notified."
-              : "Thank you! Stripe is confirming your payment. Your order updates in a moment."}
+              ? t("checkout.confirmed")
+              : t("checkout.pending")}
           </p>
-          <p className="mt-2 text-sm text-coffee">
-            Go back to the chat and send your name, phone number and address so the
-            seller can ship your item.
-          </p>
+          <p className="mt-2 text-sm text-coffee">{t("checkout.nextStep")}</p>
         </>
       )}
 
@@ -76,12 +75,10 @@ export default function CheckoutSuccessPage() {
         <>
           <h1 className="flex items-center gap-2 text-2xl font-bold text-ink">
             <AlertCircle size={24} aria-hidden="true" />
-            We could not confirm the payment
+            {t("checkout.errorTitle")}
           </h1>
           <p className="mt-2 text-sm text-coffee">{message}</p>
-          <p className="mt-2 text-sm text-coffee">
-            If Stripe charged you, the order still completes automatically.
-          </p>
+          <p className="mt-2 text-sm text-coffee">{t("checkout.errorBody")}</p>
         </>
       )}
 
@@ -93,7 +90,7 @@ export default function CheckoutSuccessPage() {
               className="btn-primary inline-flex items-center gap-2 px-5 py-2 font-semibold"
             >
               <MessageCircle size={16} aria-hidden="true" />
-              Back to chat
+              {t("checkout.backToChat")}
             </Link>
           )}
           <Link
@@ -101,7 +98,7 @@ export default function CheckoutSuccessPage() {
             className="btn-secondary inline-flex items-center gap-2 px-5 py-2 font-semibold"
           >
             <Store size={16} aria-hidden="true" />
-            Keep browsing
+            {t("checkout.keepBrowsing")}
           </Link>
         </div>
       )}

@@ -6,6 +6,7 @@ import { SiteFooter } from "@/components/layout/site-footer";
 
 export const metadata: Metadata = {
   title: "gg-selling-ez — Browse",
+  // i18n-ignore: server metadata for search engines and link previews; stays English.
   description: "Second-hand items negotiated by an AI agent.",
 };
 

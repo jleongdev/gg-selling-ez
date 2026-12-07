@@ -14,8 +14,10 @@ import {
 import { requestPasswordReset } from "@/lib/auth";
 import { ApiError } from "@/lib/errors";
 import { Turnstile } from "@/components/auth/turnstile";
+import { serverMessage, useI18n } from "@/lib/i18n";
 
 export default function ForgotPasswordPage() {
+  const { locale, t } = useI18n();
   const [email, setEmail] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
   const [error, setError] = useState("");
@@ -31,7 +33,7 @@ export default function ForgotPasswordPage() {
     setError("");
 
     if (!email.trim().includes("@")) {
-      setError("Enter a valid email address.");
+      setError(t("auth.invalidEmail"));
       return;
     }
 
@@ -41,9 +43,9 @@ export default function ForgotPasswordPage() {
       setSent(true);
     } catch (caught) {
       if (caught instanceof ApiError) {
-        setError(caught.message || "Could not send the reset link.");
+        setError(serverMessage(locale, caught.message, t("forgot.sendFailed")));
       } else {
-        setError("The server is unreachable. Please try again.");
+        setError(t("chat.errServer"));
       }
     } finally {
       setPending(false);
@@ -54,28 +56,23 @@ export default function ForgotPasswordPage() {
     <div className="mx-auto max-w-md py-12">
       <h1 className="flex items-center gap-2 text-2xl font-bold text-ink">
         <KeyRound size={24} aria-hidden="true" />
-        Forgot password
+        {t("forgot.title")}
       </h1>
-      <p className="mt-1 mb-6 text-sm text-coffee">
-        Enter your email and we will send you a reset link.
-      </p>
+      <p className="mt-1 mb-6 text-sm text-coffee">{t("forgot.lead")}</p>
 
       {sent ? (
         <div className="border border-tan bg-sand p-6">
           <h2 className="flex items-center gap-2 text-lg font-bold text-ink">
             <MailCheck size={18} aria-hidden="true" />
-            Check your email
+            {t("auth.checkEmail")}
           </h2>
-          <p className="mt-2 text-sm text-coffee">
-            If that address has an account, a reset link is on its way. The link
-            can only be used once.
-          </p>
+          <p className="mt-2 text-sm text-coffee">{t("forgot.sentBody")}</p>
           <Link
             href="/login"
             className="btn-primary mt-4 inline-flex items-center gap-2 px-5 py-2 font-semibold"
           >
             <LogIn size={16} aria-hidden="true" />
-            Back to sign in
+            {t("forgot.backToSignIn")}
           </Link>
         </div>
       ) : (
@@ -93,7 +90,7 @@ export default function ForgotPasswordPage() {
           <label>
             <span className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink">
               <Mail size={15} aria-hidden="true" />
-              Email
+              {t("auth.email")}
             </span>
             <input
               className="input-base"
@@ -118,19 +115,19 @@ export default function ForgotPasswordPage() {
             ) : (
               <Send size={16} aria-hidden="true" />
             )}
-            {pending ? "Sending…" : "Send reset link"}
+            {pending ? t("forgot.sending") : t("forgot.send")}
           </button>
         </form>
       )}
 
       <p className="mt-4 text-sm text-coffee">
-        Remembered it?{" "}
+        {t("forgot.remembered")}{" "}
         <Link
           href="/login"
           className="inline-flex items-center gap-1 font-semibold underline"
         >
           <LogIn size={14} aria-hidden="true" />
-          Sign in
+          {t("nav.signIn")}
         </Link>
       </p>
     </div>

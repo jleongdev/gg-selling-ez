@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle, LogIn, Mail } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
+import { useI18n } from "@/lib/i18n";
 
 type Phase = "loading" | "signed-in" | "confirmed" | "pending";
 
@@ -17,6 +18,7 @@ const COUNTDOWN_SECONDS = 3;
 export default function ConfirmPage() {
   const router = useRouter();
   const { refresh } = useAuth();
+  const { t } = useI18n();
   const [phase, setPhase] = useState<Phase>("loading");
   const [seconds, setSeconds] = useState(COUNTDOWN_SECONDS);
 
@@ -56,43 +58,39 @@ export default function ConfirmPage() {
         ) : (
           <CheckCircle size={24} aria-hidden="true" />
         )}
-        {phase === "pending" ? "Confirm your email" : "Your email has been confirmed"}
+        {phase === "pending" ? t("confirm.pendingTitle") : t("confirm.confirmedTitle")}
       </h1>
 
       {phase === "signed-in" && (
         <>
           <p className="mt-2 text-sm text-coffee" aria-live="polite">
-            You are signed in. Redirecting in{" "}
+            {t("confirm.redirecting")}{" "}
             <span className="font-semibold tabular-nums text-ink">{Math.max(seconds, 1)}</span>…
           </p>
           <Link
             href="/onboarding"
             className="btn-primary mt-6 inline-flex items-center gap-2 px-5 py-2 font-semibold"
           >
-            Continue now
+            {t("confirm.continue")}
           </Link>
         </>
       )}
 
       {phase === "confirmed" && (
         <>
-          <p className="mt-2 text-sm text-coffee">
-            Please sign in to continue.
-          </p>
+          <p className="mt-2 text-sm text-coffee">{t("confirm.signInToContinue")}</p>
           <Link
             href="/login?next=%2Fonboarding"
             className="btn-primary mt-6 inline-flex items-center gap-2 px-5 py-2 font-semibold"
           >
             <LogIn size={16} aria-hidden="true" />
-            Sign in
+            {t("nav.signIn")}
           </Link>
         </>
       )}
 
       {phase === "pending" && (
-        <p className="mt-2 text-sm text-coffee">
-          Open the confirmation link from your email to activate the account.
-        </p>
+        <p className="mt-2 text-sm text-coffee">{t("confirm.pendingBody")}</p>
       )}
     </div>
   );

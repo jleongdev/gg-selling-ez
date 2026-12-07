@@ -17,27 +17,28 @@ import { login, register } from "@/lib/auth";
 import { useAuth } from "@/lib/auth-context";
 import { ApiError } from "@/lib/errors";
 import { Turnstile } from "./turnstile";
+import { serverMessage, useI18n, type Locale, type MessageKey } from "@/lib/i18n";
 
 type Mode = "login" | "register";
 
 // Map the backend's status codes onto wording a buyer can act on.
 // (backend/domains/identity/auth_routes.py)
-function authErrorMessage(error: unknown): string {
+function authErrorMessage(error: unknown, locale: Locale, t: (key: MessageKey) => string): string {
   if (error instanceof ApiError) {
     switch (error.status) {
       case 401:
-        return "Invalid email or password.";
+        return t("auth.invalidCredentials");
       case 400:
-        return error.message || "Could not complete that request.";
+        return serverMessage(locale, error.message, t("auth.errBadRequest"));
       case 403:
-        return error.message || "This request was blocked. Please try again.";
+        return serverMessage(locale, error.message, t("auth.errBlocked"));
       case 429:
-        return error.message || "Too many attempts. Please wait a few minutes.";
+        return serverMessage(locale, error.message, t("auth.errRateLimited"));
       default:
-        return error.message || "Something went wrong. Please try again.";
+        return serverMessage(locale, error.message, t("auth.errGeneric"));
     }
   }
-  return "The server is unreachable. Please try again.";
+  return t("chat.errServer");
 }
 
 export function AuthForm({
@@ -49,6 +50,7 @@ export function AuthForm({
 }) {
   const router = useRouter();
   const { refresh } = useAuth();
+  const { locale, t } = useI18n();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -66,15 +68,15 @@ export function AuthForm({
     setError("");
 
     if (!email.trim().includes("@")) {
-      setError("Enter a valid email address.");
+      setError(t("auth.invalidEmail"));
       return;
     }
     if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
+      setError(t("auth.passwordShort"));
       return;
     }
     if (mode === "register" && password !== confirm) {
-      setError("Passwords do not match.");
+      setError(t("auth.passwordMismatch"));
       return;
     }
 
@@ -90,7 +92,7 @@ export function AuthForm({
       await register(email.trim(), password, turnstileToken);
       setRegistered(true);
     } catch (caught) {
-      setError(authErrorMessage(caught));
+      setError(authErrorMessage(caught, locale, t));
     } finally {
       setPending(false);
     }
@@ -101,18 +103,19 @@ export function AuthForm({
       <div className="border border-tan bg-sand p-6">
         <h2 className="flex items-center gap-2 text-lg font-bold text-ink">
           <MailCheck size={18} aria-hidden="true" />
-          Check your email
+          {t("auth.checkEmail")}
         </h2>
         <p className="mt-2 text-sm text-coffee">
-          We sent a confirmation link to{" "}
-          <strong className="text-ink">{email}</strong>. Open it, then sign in.
+          {t("auth.sentConfirmBefore")}{" "}
+          <strong className="text-ink">{email}</strong>
+          {t("auth.sentConfirmAfter")}
         </p>
         <Link
           href="/login"
           className="btn-primary mt-4 inline-flex items-center gap-2 px-5 py-2 font-semibold"
         >
           <LogIn size={16} aria-hidden="true" />
-          Go to sign in
+          {t("auth.goToSignIn")}
         </Link>
       </div>
     );
@@ -133,7 +136,7 @@ export function AuthForm({
       <label>
         <span className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink">
           <Mail size={15} aria-hidden="true" />
-          Email
+          {t("auth.email")}
         </span>
         <input
           className="input-base"
@@ -149,7 +152,7 @@ export function AuthForm({
       <label>
         <span className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink">
           <Lock size={15} aria-hidden="true" />
-          Password
+          {t("auth.password")}
         </span>
         <input
           className="input-base"
@@ -157,7 +160,7 @@ export function AuthForm({
           name="password"
           autoComplete={mode === "login" ? "current-password" : "new-password"}
           value={password}
-          placeholder="At least 8 characters"
+          placeholder={t("auth.passwordHint")}
           onChange={(event) => setPassword(event.target.value)}
         />
       </label>
@@ -169,7 +172,7 @@ export function AuthForm({
             className="inline-flex items-center gap-1 font-medium text-coffee underline hover:text-ink"
           >
             <KeyRound size={14} aria-hidden="true" />
-            Forgot your password?
+            {t("auth.forgotLink")}
           </Link>
         </div>
       )}
@@ -178,7 +181,7 @@ export function AuthForm({
         <label>
           <span className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink">
             <Lock size={15} aria-hidden="true" />
-            Confirm password
+            {t("auth.confirmPassword")}
           </span>
           <input
             className="input-base"
@@ -186,7 +189,7 @@ export function AuthForm({
             name="confirm"
             autoComplete="new-password"
             value={confirm}
-            placeholder="Repeat your password"
+            placeholder={t("auth.repeatPlaceholder")}
             onChange={(event) => setConfirm(event.target.value)}
           />
         </label>
@@ -208,11 +211,11 @@ export function AuthForm({
         )}
         {pending
           ? mode === "login"
-            ? "Signing in…"
-            : "Creating account…"
+            ? t("auth.signingIn")
+            : t("auth.creatingAccount")
           : mode === "login"
-            ? "Sign in"
-            : "Create account"}
+            ? t("nav.signIn")
+            : t("auth.createAccount")}
       </button>
     </form>
   );

@@ -26,7 +26,7 @@ import {
   parseImages,
 } from "@/lib/items";
 import type { Item } from "@/lib/types";
-import { useI18n } from "@/lib/i18n";
+import { serverMessage, useI18n } from "@/lib/i18n";
 
 interface ItemDetailProps {
   item: Item;
@@ -166,7 +166,7 @@ export default function ItemDetailPage({
   const { id } = use(params);
   const itemId = decodeURIComponent(id ?? "");
   const { data, isPending, isError, error } = useItem(itemId);
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
 
   if (isPending) {
     return (
@@ -182,7 +182,7 @@ export default function ItemDetailPage({
       error instanceof ApiError
         ? error.status === 404
           ? t("item.notFound")
-          : error.message
+          : serverMessage(locale, error.message, t("chat.loadError"))
         : t("common.serverUnreachable");
     return (
       <div className="flex flex-col gap-3">

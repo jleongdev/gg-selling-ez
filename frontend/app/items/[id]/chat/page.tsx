@@ -29,7 +29,7 @@ import { streamChat } from "@/lib/chat-stream";
 import { API_URL } from "@/lib/env";
 import { ApiError } from "@/lib/errors";
 import { formatMYR } from "@/lib/format";
-import { useI18n } from "@/lib/i18n";
+import { serverMessage, useI18n, type MessageKey } from "@/lib/i18n";
 import { effectivePrice, isSold, localizedItem, parseImages } from "@/lib/items";
 
 interface Message {
@@ -39,6 +39,20 @@ interface Message {
 }
 
 let messageSeq = 0;
+// The backend's tool status phrases (negotiation/bot.py TOOL_STATUS_TEXT).
+const STATUS_KEYS: Record<string, MessageKey> = {
+  "Understanding the item...": "status.item",
+  "Generating payment link...": "status.paymentLink",
+  "Cancelling your payment link...": "status.cancelLink",
+  "Saving your shipping details...": "status.saveShipping",
+  "Checking your saved details...": "status.savedDetails",
+  "Checking your orders...": "status.orders",
+  "Evaluating your offer...": "status.offer",
+  "Searching the market...": "status.market",
+  "Checking discounts...": "status.discounts",
+  "Connecting to human seller...": "status.human",
+};
+
 function nextId(): string {
   messageSeq += 1;
   return `m${messageSeq}`;
@@ -314,7 +328,7 @@ export default function ChatPage({
           },
           onStatus: (status) => setStatusLabel(status),
           onDiscount: (price) => setDiscountedPrice(price),
-          onError: (message) => setErrorText(message),
+          onError: (message) => setErrorText(serverMessage(locale, message, t("chat.errGeneric"))),
           onTurnTimeout: () =>
             setErrorText(t("chat.errTimeout")),
         },
@@ -332,7 +346,7 @@ export default function ChatPage({
               : t("chat.errRate"),
           );
         } else {
-          setErrorText(caught.message);
+          setErrorText(serverMessage(locale, caught.message, t("chat.errGeneric")));
         }
       } else if ((caught as Error)?.name !== "AbortError") {
         setErrorText(t("chat.errServer"));
@@ -376,7 +390,7 @@ export default function ChatPage({
     return (
       <p className="flex items-center gap-2 text-ink">
         <Loader2 size={18} className="animate-spin" aria-hidden="true" />
-        Loading chat…
+        {t("chat.loading")}
       </p>
     );
   }
@@ -387,7 +401,7 @@ export default function ChatPage({
         <p className="flex items-center gap-2 text-ink">
           <AlertCircle size={18} aria-hidden="true" />
           {itemErrorObj instanceof ApiError
-            ? itemErrorObj.message
+            ? serverMessage(locale, itemErrorObj.message, t("chat.loadError"))
             : t("chat.loadError")}
         </p>
         <Link
@@ -569,14 +583,14 @@ export default function ChatPage({
           {showThinking && (
             <li className="chat-bubble chat-bubble--seller">
               <span className="chat-muted">
-                {statusLabel || t("chat.typing")}
+                {statusLabel && STATUS_KEYS[statusLabel] ? t(STATUS_KEYS[statusLabel]) : t("chat.typing")}
               </span>
             </li>
           )}
 
           {sellerTyping && !sending && (
             <li className="chat-bubble chat-bubble--seller">
-              <span className="chat-muted">Seller is typing…</span>
+              <span className="chat-muted">{t("chat.sellerTyping")}</span>
             </li>
           )}
         </ul>
