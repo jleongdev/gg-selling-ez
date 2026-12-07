@@ -147,3 +147,19 @@ textarea {
 .chat-bubble--seller .chat-muted {
   color: var(--color-coffee);
 }
+
+/* Toast progress bar (lib/toast.tsx): shrinks over the toast's duration. */
+@keyframes toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [style*="toast-progress"] {
+    animation: none !important;
+  }
+}

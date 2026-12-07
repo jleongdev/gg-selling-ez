@@ -20,6 +20,10 @@ Two bugs occur on prod only.
 - Sign out clears the local session even when the API call fails.
 - Album photos that arrive after the draft exists go into that draft. Publish includes them.
 - Concurrent delivery (dev poller) still analyses the album once.
+- A registered seller with no open flow who sends photos starts a new listing.
+- In any other flow, the bot sends one "Tap Create Listing" hint per album, not one per photo.
+- The bot confirms the minimum price as soon as the seller sends it.
+- The item page shows the seller name without a "Telegram seller" label.
 
 # Technical Design and Contracts
 
@@ -32,5 +36,5 @@ Two bugs occur on prod only.
 
 - `backend/core/env.py`
 - `backend/domains/webhooks/telegram_listing.py`, `telegram_bot.py`
-- `frontend/lib/auth-context.tsx`
+- `frontend/lib/auth-context.tsx`, `frontend/components/item/seller-badge.tsx`
 - `backend/tests/test_cookie_domain.py`, `test_telegram_listing_agent.py`

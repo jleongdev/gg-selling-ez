@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import re
 
+from core.cache import redis_client
 from domains.catalog import CatalogService
 from domains.identity import SellerService
 from domains.webhooks.telegram_client import send_message
@@ -296,13 +297,23 @@ async def process_update(update: dict) -> None:
         state = await get_state(chat_id)
 
         if message.get("photo"):
-            group = message.get("media_group_id")
-            late_album_photo = bool(state and group and state.get("album_key") == f"tg:album:{chat_id}:{group}")
-            if state and (state.get("step") == "photos" or late_album_photo):
-                from domains.webhooks.telegram_listing import handle_photo_message
+            from domains.webhooks.telegram_listing import handle_photo_message
 
+            group = message.get("media_group_id")
+            step = state.get("step") if state else None
+            late_album_photo = bool(state and group and state.get("album_key") == f"tg:album:{chat_id}:{group}")
+            if state and (step == "photos" or late_album_photo):
                 await handle_photo_message(chat_id, telegram_id, state, message)
-            else:
+            elif step in (None, "done", "menu", "published") and _seller_exists(
+                SellerService.get_telegram_seller(telegram_id)
+            ):
+                # A registered seller sent photos with no flow open: start a
+                # listing with them instead of asking for a menu tap first.
+                state = {"step": "photos", "telegram_id": telegram_id, "photos": [], "captions": []}
+                await set_state(chat_id, state)
+                await handle_photo_message(chat_id, telegram_id, state, message)
+            elif not group or redis_client.set(f"tg:album_hint:{chat_id}:{group}", "1", nx=True, ex=600):
+                # One hint per album, not one per photo.
                 await _send(chat_id, "Tap Create Listing in the menu first, then send your item photos.")
             await mark_update_done(update_id)
             return
