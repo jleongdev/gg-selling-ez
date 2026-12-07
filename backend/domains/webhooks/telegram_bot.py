@@ -438,6 +438,7 @@ async def process_update(update: dict) -> None:
                     "mgmt:confirm_delete",
                     "mgmt:cancel",
                     "mgmt:edit_details",
+                    "mgmt:review_final",
                 )
                 or callback["data"].startswith("mgmt:do_publish:")
             ):

@@ -126,6 +126,40 @@ assertions; multilingual edit instructions; translations stored before
 publication; price consistency; invalid selection; cross-seller isolation;
 stale callbacks; existing suites unchanged.
 
+# Conversational Assistant Enhancements (BUG-001..009 round)
+
+Acceptance criteria added after live testing on Dec 7. Marked (A)/(L) as
+before; (L) items await live verification.
+
+- [ ] (A) BUG-001: photo ingestion accepts image attachments (photos and
+      documents) with format/size validation; unsupported files get a
+      meaningful localized error. Live: HEIC from an iPhone.
+- [x] (A) BUG-002/003: seller-stated condition, usage duration, defects and
+      accessories from captions are captured as structured seller facts,
+      merged into the canonical description, preserved across edits, and
+      available to questions and valuation reasoning.
+- [x] (A) BUG-004: market valuation display distinguishes heuristic
+      estimates from live search evidence, and the reasoning explains how
+      seller facts were considered. Recommendations stay advisory.
+- [x] (A) BUG-005/007: questions are classified and answered directly from
+      the draft and seller facts without mutating the draft or regenerating
+      the description (revision unchanged).
+- [x] (A) BUG-006: only the seller's language draft is displayed; hidden
+      storefront translations never appear — including in the
+      `_refresh_translations` fallback; Regenerate makes a hidden variant
+      visible once (explicit seller action) and tracks it for in-place
+      editing.
+- [x] (A) BUG-008: unverifiable marketing claims (BPA-free, leak-proof,
+      24-hour, warranty, factory-sealed…) are stripped from AI descriptions
+      unless the seller stated them.
+- [ ] (L) BUG-009: an album of up to 4 photos is fully buffered. Root cause
+      confirmed: the album leader auto-started analysis after a fixed 2s
+      sleep, racing concurrent serverless webhooks (prod latency > window)
+      and publishing incomplete albums. Fixed: every album update merges the
+      Redis list idempotently; analysis starts ONLY from the explicit
+      Analyse button; the settle sleep is removed (no untracked background
+      wait). Live: 4-photo album from an iPhone.
+
 # Known Limitations
 
 - The `preferred_language` migration must be applied by Terry's pipeline

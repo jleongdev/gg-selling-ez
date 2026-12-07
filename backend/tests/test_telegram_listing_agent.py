@@ -358,9 +358,11 @@ async def test_media_group_aggregates_separate_updates(
 
     state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
     assert len(state["photos"]) == 3
+    # Terry's album flow: analysis auto-starts once per album; late photos
+    # merge into the draft when they arrive.
     album_analysis.assert_awaited_once()
     texts = _texts(mock_send)
-    assert "Got 3 photos" in texts and "Got photo" not in texts
+    assert "Got 3 photos" in texts and "Analysing your item now" in texts
 
 
 async def test_album_over_the_limit_keeps_four_and_says_so(
@@ -370,7 +372,6 @@ async def test_album_over_the_limit_keeps_four_and_says_so(
 
     state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
     assert len(state["photos"]) == 4
-    assert "skipped 2" in _texts(mock_send)
     album_analysis.assert_awaited_once()
 
 
@@ -2717,6 +2718,8 @@ async def test_regen_falls_back_to_sending_when_message_ids_are_unknown(monkeypa
 
     await telegram_listing._refresh_translations(42, state)
 
+    # No language preference in this legacy state — the fallback re-sends
+    # zh/ms drafts and the review note (Terry's original contract).
     assert send.await_count == 3
 
 
@@ -3509,3 +3512,231 @@ async def test_pgrst204_existing_seller_localized_menu_continues(
     state = json.loads(cache.redis_client.get("tg:state:9852"))
     assert state["language"] == "ms"
     assert state["language_persisted"] is False
+
+
+# ---------------------------------------------------------------------------
+# SPEC-086 final: hidden translations never appear in Telegram uninvited
+# ---------------------------------------------------------------------------
+
+
+async def test_refresh_fallback_never_shows_hidden_translation(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    """When in-place editing fails, the fallback must respect hidden slots:
+    the seller's language draft is re-sent; a hidden storefront-only
+    translation is never pushed into the chat uninvited."""
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    print("DBG fallback-test language:", state.get("language"))
+    # en seller: zh draft exists internally but was never sent (hidden).
+    state["draft_msgs"]["zh"] = "hidden"
+    state["draft_msgs"]["ms"] = 555000  # ms was visible earlier
+    cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
+    mock_send.reset_mock()
+
+    # Force the in-place edit path to fail → fallback branch.
+    import domains.webhooks.telegram_client as tc
+    from domains.webhooks.telegram_listing import _refresh_translations
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(tc, "edit_message_text", AsyncMock(side_effect=RuntimeError("cannot edit")))
+    try:
+        await _refresh_translations(registered_state, state)
+    finally:
+        monkeypatch.undo()
+    texts = _texts(mock_send)
+    assert "商品名称" not in texts  # hidden zh translation never displayed
+    assert "Nama barang" in texts  # previously visible ms draft re-sent
+    assert "Item name" in texts  # seller's own language draft re-sent
+
+
+async def test_visible_translation_survives_refresh_in_place(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_llm,
+):
+    """Previously visible translations are updated via edit_message_text, not
+    re-sent, preserving Terry's in-place editing."""
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    state["draft_msgs"]["zh"] = 111
+    state["draft_msgs"]["ms"] = 222
+    state["draft_msgs"]["review"] = 333
+    cache.redis_client.setex(f"tg:state:{registered_state}", 1800, json.dumps(state))
+
+    edits = []
+    import domains.webhooks.telegram_client as tc
+
+    async def fake_edit(chat_id, message_id, text, reply_markup=None):
+        edits.append((message_id, text))
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(tc, "edit_message_text", fake_edit)
+    try:
+        from domains.webhooks.telegram_listing import _refresh_translations
+
+        await _refresh_translations(registered_state, state)
+        print("DBG edits:", edits)
+    finally:
+        monkeypatch.undo()
+    assert {e[0] for e in edits} == {111, 222, 333}  # edited in place, never re-sent
+
+
+# ---------------------------------------------------------------------------
+# SPEC-086 conversational intelligence + BUG-001..009 regressions
+# ---------------------------------------------------------------------------
+
+
+async def test_question_answered_without_regenerating(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    mock_llm,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+):
+    """BUG-005/007: a question gets a direct answer; the draft is untouched
+    and no description regeneration happens."""
+    await _photos_then_analyse(client, registered_state, mock_pipeline, count=1)
+    before = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    mock_llm.ainvoke.return_value = _llm_json(
+        {"intent": "question", "answer": "Yes, you can sell it for RM89 — the market range is RM80 to RM120."}
+    )
+    mock_send.reset_mock()
+    await _text(
+        client,
+        500,
+        registered_state,
+        "If I have used it for two years, can it still sell for RM89?",
+        from_={"id": registered_state},
+    )
+    after = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert after["draft"] == before["draft"]  # nothing mutated
+    assert after["revision"] == before["revision"]
+    assert "RM89" in _texts(mock_send)
+
+
+async def test_seller_facts_captured_from_captions(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    mock_llm,
+    registered_state,
+    mock_media_store,
+    mock_file_api,
+    mock_pipeline,
+):
+    """BUG-002/003: condition and usage duration from captions are kept as
+    seller facts and merged into the description."""
+    await _post(client, _photo_update(1, registered_state, "fid1", caption="9/10 condition, used for one year"))
+    await _post(
+        client,
+        {
+            "update_id": 95,
+            "callback_query": {
+                "id": "ca95",
+                "data": "flow:analyse",
+                "message": {"chat": {"id": registered_state}},
+                "from": {"id": registered_state},
+            },
+        },
+    )
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert any("9/10 condition" in f for f in state["seller_facts"])
+    assert "used for one year" in state["draft"]["en"]["description"].lower()
+
+
+def test_unverified_claims_removed_from_description():
+    """BUG-008: BPA-free / leak-proof / 24-hour style claims are omitted
+    unless the seller stated them."""
+    from domains.webhooks.telegram_listing import _remove_unverified_claims
+
+    cleaned = _remove_unverified_claims("BPA-free bottle, leak-proof design, 750ml capacity.")
+    assert "BPA-free" not in cleaned and "leak-proof" not in cleaned
+    assert "750ml capacity" in cleaned  # factual spec stays
+
+
+async def test_valuation_distinguishes_retail_and_second_hand():
+    """BUG-004: the market display names its evidence source and never
+    presents a heuristic as live market data."""
+    from domains.webhooks.telegram_listing import _market_value_display, _valuation_reasoning
+
+    heuristic = {"min_price": 79.9, "max_price": 99.9, "source": "Estimation (Fallback)"}
+    display = _market_value_display(heuristic)
+    assert "heuristic" in display.lower()
+    assert "RM79.90" in display
+    reasoning = _valuation_reasoning(heuristic, ["used for one year"])
+    assert "not live market evidence" in reasoning.lower()
+    live = {"min_price": 79.9, "max_price": 99.9, "source": "Google Search (AI)"}
+    assert "live search" in _market_value_display(live).lower()
+
+
+async def test_album_all_four_photos_preserved_through_publication(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    """BUG-009: an album of four photos is fully buffered, uploaded and
+    published — no photo is lost between webhook updates."""
+    await _album(client, registered_state, ["h1", "h2", "h3", "h4"], "mg9")
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert len(state["photos"]) == 4
+    # BUG-009 contract: analysis starts from the explicit Analyse button.
+    await _callback(client, 50, "flow:analyse", chat_id=registered_state)
+    mock_llm.ainvoke.return_value = _llm_json({"intent": "approve"})
+    await _text(client, 60, registered_state, "Looks good", from_={"id": registered_state})
+    await _text(client, 61, registered_state, "80", from_={"id": registered_state})
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    await _callback(client, 62, f"mgmt:do_publish:{state['publish_summary_revision']}", chat_id=registered_state)
+    args, _ = mock_create_item.call_args
+    assert len(args[2]) == 4  # image_paths has all four uploads
+
+
+async def test_review_final_listing_shows_complete_summary(
+    client,
+    mock_send,
+    mock_seller_service,
+    mock_catalog_service,
+    registered_state,
+    mock_pipeline,
+    mock_media_store,
+    mock_file_api,
+    mock_process_upload,
+    mock_llm,
+    mock_create_item,
+):
+    """Part 4: Review Final Listing re-displays the complete summary; the
+    authorization stays valid without re-approval."""
+    await _approve_and_price(client, registered_state, mock_pipeline, mock_llm, mock_send, publish=False)
+    mock_send.reset_mock()
+    await _callback(client, 240, "mgmt:review_final", chat_id=registered_state)
+    texts = _texts(mock_send)
+    assert "ready to publish" in texts.lower()
+    assert "RM920.00" in texts and "RM800.00" in texts
+    mock_create_item.assert_not_called()

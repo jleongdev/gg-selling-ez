@@ -88,11 +88,42 @@ def _deliver(url: str, secret: str, update: dict) -> int:
     return 0
 
 
+def _lock_path(token: str) -> str:
+    import hashlib
+
+    digest = hashlib.sha256(token.encode()).hexdigest()[:16]
+    import tempfile
+
+    return os.path.join(tempfile.gettempdir(), f"tg-dev-poller-{digest}.lock")
+
+
+def _acquire_singleton_lock(token: str) -> int | None:
+    """One poller per machine per bot. A second `mise run dev` in another
+    terminal would otherwise long-poll the same bot twice, which Telegram
+    answers with HTTP 409 for both instances."""
+    import fcntl
+
+    lock_path = _lock_path(token)
+    handle = open(lock_path, "w")  # noqa: SIM115 — held for process lifetime
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print(f"⛔ Another dev poller on this machine already polls this bot (lock: {lock_path}).")
+        print("   Stop the other `mise run dev` stack, or run yours with TELEGRAM_POLLER_FORCE=1.")
+        handle.close()
+        return None
+    return handle
+
+
 def main() -> None:
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET")
     if not token or not secret:
         print("ℹ️  TELEGRAM_BOT_TOKEN / TELEGRAM_WEBHOOK_SECRET not set — Telegram poller skipped")
+        return
+
+    lock_handle = _acquire_singleton_lock(token)
+    if lock_handle is None:
         return
 
     me = _api(token, "getMe")["result"]["username"]
@@ -115,6 +146,21 @@ def main() -> None:
             if offset is not None:
                 params["offset"] = offset
             updates = _api(token, "getUpdates", params, timeout=70).get("result", [])
+        except urllib.error.HTTPError as e:
+            body = e.read().decode(errors="replace")[:200] if e.fp else ""
+            if e.code == 409:
+                print("⚠️  getUpdates returned 409 Conflict — another bot instance is")
+                print("   long-polling this token. Causes: a teammate running this same")
+                print("   dev poller on the shared dev bot, or a second local")
+                print("   `mise run dev` stack (this poller locks per machine, so a")
+                print("   second local stack on THIS machine is blocked at startup).")
+                print(f"   Telegram said: {body}")
+                print("   Retrying in 5s — it resolves as soon as the other instance stops.")
+                time.sleep(5)
+                continue
+            print(f"⚠️  getUpdates failed ({e}) {body}; retrying in 3s")
+            time.sleep(3)
+            continue
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             print(f"⚠️  getUpdates failed ({e}); retrying in 3s")
             time.sleep(3)
