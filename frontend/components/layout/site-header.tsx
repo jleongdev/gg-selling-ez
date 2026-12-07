@@ -5,13 +5,30 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogIn, LogOut, Store, UserCircle, UserPlus } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
+import { useToast } from "@/lib/toast";
 
 export function SiteHeader() {
   const router = useRouter();
   const { user, loading, signOut } = useAuth();
+  const toast = useToast();
 
   async function onSignOut() {
-    await signOut();
+    try {
+      await signOut();
+      toast.add({
+        id: "sign-out",
+        title: "Signed out",
+        description: "You have signed out of gg-selling-ez.",
+        color: "success",
+      });
+    } catch {
+      toast.add({
+        id: "sign-out",
+        title: "Signed out on this browser",
+        description: "We couldn't reach the server. Sign in again to end other sessions.",
+        color: "error",
+      });
+    }
     router.push("/");
   }
 
