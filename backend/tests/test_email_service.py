@@ -559,3 +559,19 @@ def test_rendered_emails_carry_no_internal_comments_or_old_brand():
     assert "<!--" not in html.split("<body", 1)[0] or "supabase" not in html
     assert "#4f46e5" not in html and "Zero-friction" not in html
     assert "RM75.00" in html and "Open chat" in html
+
+
+def test_password_reset_email_carries_the_link(monkeypatch):
+    from core import email_service
+
+    captured = {}
+    monkeypatch.setattr(
+        email_service,
+        "_send_email",
+        lambda to, subject, html: captured.update(to=to, subject=subject, html=html) or True,
+    )
+    url = "https://api.example.app/auth/callback?token_hash=abc&type=recovery"
+    assert email_service.send_password_reset_email("buyer@example.com", url)
+    assert captured["subject"] == "Reset your gg-selling-ez password"
+    assert captured["html"].count("token_hash=abc&amp;type=recovery") >= 2  # button + fallback link
+    assert "#7f5539" in captured["html"]

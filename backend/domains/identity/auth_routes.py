@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 
 from core.cache import check_rate_limit
-from core.connector import new_user_client
+from core.connector import admin_supabase, new_user_client
 from core.csrf import USER_SCOPE, generate_csrf_token, set_csrf_cookie, verify_user_csrf_token
 from core.env import (
     API_BASE_URL,
@@ -378,6 +378,31 @@ def callback(
 # ---------------------------------------------------------------------------
 
 
+def _send_recovery_link(email: str) -> bool:
+    """Mint a recovery token_hash and email the link ourselves (SPEC-088).
+
+    Supabase's default recovery email returns `?code=`, which only redeems
+    with a PKCE verifier this API never keeps. The callback then could not
+    open a recovery session, so the reset form never appeared. A token_hash
+    link verifies in any browser. Returns True when the request is handled:
+    sent, or no such account (which must look the same to the caller).
+    """
+    from core.email_service import send_password_reset_email
+
+    try:
+        result = admin_supabase.auth.admin.generate_link(
+            {"type": "recovery", "email": email, "options": {"redirect_to": _CALLBACK_URL}}
+        )
+        token_hash = getattr(getattr(result, "properties", None), "hashed_token", None)
+    except Exception as e:  # noqa: BLE001 — unknown address; never disclosed
+        logger.info(f"Password reset link not generated: {e}")
+        return True
+    if not token_hash:
+        return False
+    url = f"{_CALLBACK_URL}?{urlencode({'token_hash': token_hash, 'type': 'recovery'})}"
+    return send_password_reset_email(email, url)
+
+
 @router.post("/password/forgot", dependencies=[Depends(verify_turnstile)])
 def password_forgot(payload: AuthEmailRequest, request: Request):
     """Send a recovery link. Always reports success.
@@ -389,6 +414,10 @@ def password_forgot(payload: AuthEmailRequest, request: Request):
     if not check_rate_limit(f"forgot:{email}:{get_client_ip(request)}", _FORGOT_MAX, _FORGOT_WINDOW):
         raise HTTPException(status_code=429, detail="Too many password reset requests. Please wait a few minutes.")
 
+    if _send_recovery_link(email):
+        return {"sent": True}
+
+    # Our mailer is unavailable: let Supabase send its own email instead.
     client = new_user_client()
     try:
         client.auth.reset_password_email(

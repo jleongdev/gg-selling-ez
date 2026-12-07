@@ -298,13 +298,60 @@ def _cookie_value(response, name: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-async def test_forgot_password_always_reports_sent(client, fake_auth):
-    fake_auth.auth.reset_password_email.side_effect = Exception("User not found")
+@pytest.fixture
+def recovery_mail(monkeypatch):
+    """The admin client that mints the recovery token, and our mailer."""
+    admin = MagicMock()
+    admin.auth.admin.generate_link.return_value = SimpleNamespace(properties=SimpleNamespace(hashed_token="hashed-abc"))
+    monkeypatch.setattr(auth_routes, "admin_supabase", admin)
+    sent: list[tuple[str, str]] = []
+
+    def fake_send(to_email, url):
+        sent.append((to_email, url))
+        return True
+
+    monkeypatch.setattr("core.email_service.send_password_reset_email", fake_send)
+    return SimpleNamespace(admin=admin, sent=sent)
+
+
+async def test_forgot_password_always_reports_sent(client, fake_auth, recovery_mail):
+    recovery_mail.admin.auth.admin.generate_link.side_effect = Exception("User not found")
 
     res = await client.post("/auth/password/forgot", json={"email": "ghost@example.com"})
 
     assert res.status_code == 200
     assert res.json() == {"sent": True}
+    assert recovery_mail.sent == []
+    fake_auth.auth.reset_password_email.assert_not_called()
+
+
+async def test_forgot_password_emails_a_token_hash_link(client, fake_auth, recovery_mail):
+    res = await client.post("/auth/password/forgot", json={"email": "Buyer@Example.com"})
+
+    assert res.json() == {"sent": True}
+    [(to, url)] = recovery_mail.sent
+    assert to == "buyer@example.com"
+    assert url.endswith("/auth/callback?token_hash=hashed-abc&type=recovery")
+    fake_auth.auth.reset_password_email.assert_not_called()
+
+
+async def test_forgot_password_falls_back_to_supabase_mailer(client, fake_auth, recovery_mail, monkeypatch):
+    monkeypatch.setattr("core.email_service.send_password_reset_email", lambda *_: False)
+
+    res = await client.post("/auth/password/forgot", json={"email": "buyer@example.com"})
+
+    assert res.json() == {"sent": True}
+    fake_auth.auth.reset_password_email.assert_called_once()
+
+
+async def test_recovery_link_opens_a_recovery_session_on_the_reset_page(client, fake_auth):
+    fake_auth.auth.verify_otp.return_value = SimpleNamespace(session=make_session())
+
+    res = await client.get("/auth/callback", params={"token_hash": "hashed-abc", "type": "recovery"})
+
+    assert res.status_code == 302
+    assert res.headers["location"].endswith("/reset-password")
+    assert any(c.startswith("nl_sid=") for c in res.headers.get_list("set-cookie"))
 
 
 async def test_reset_password_requires_the_recovery_session(client, fake_auth, auth_user):
