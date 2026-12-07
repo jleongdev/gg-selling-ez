@@ -103,11 +103,14 @@ buyer+item, because every value that lowers it is one the server itself committe
 - Reject MYR checkout below Stripe's published RM2.00 minimum for MYR settlement.
 - Keep the agreed price unchanged when Stripe rejects the charge.
 
-# Final offers
+# Offer decisions
 
-- Preserve normal counteroffers at the start of a negotiation.
-- After a prior concession, accept a clear final offer when rounding prevents a further counter.
-- Accept a final offer only when it meets the current seller-approved floor.
+- Reject offers below the current seller-approved floor.
+- Accept offers above the floor at the offered price or the lower standing quote.
+- Accept an offer that meets an existing standing quote, even at the floor.
+- Give an exact-floor offer three bargaining rounds before accepting the maintained offer.
+- Use the same authorized price in the tool response, discount event, and checkout.
+- Ignore the model's discount percentage when deciding whether to accept an offer.
 - Ask for checkout confirmation without identifying the private floor.
 
 # Implementation Files

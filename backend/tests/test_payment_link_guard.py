@@ -318,19 +318,17 @@ def test_no_authorized_price_means_no_redaction():
 # BUG-029: scenario matrix + pricing invariant tests (deterministic)
 # ---------------------------------------------------------------------------
 
-# expect: accept = authorized acceptance; counter = concession path; reject =
-# below-floor hold. Plain offers below the anchor counter (documented policy);
-# firm final offers and offers meeting the anchor accept; exact-floor acceptance
-# is reachable via the firm-offer path (covered by test_no_counter...).
+# Above-floor offers accept at the offered price or the lower standing quote.
+# Below-floor offers are refused.
 SCENARIOS = [
-    ("2.50", "0.80", None, "1.00", "reject_floor"),
-    ("2.50", "0.80", None, "2.00", "counter"),
+    ("2.50", "0.80", None, "1.00", "accept"),
+    ("2.50", "0.80", None, "2.00", "accept"),
     ("2.50", "0.80", None, "2.50", "accept"),  # meets listed price
     ("30", "22", None, "20", "reject_floor"),
     ("30", "22", "28", "28", "accept_standing"),
-    ("30", "22", "28", "26", "counter"),
+    ("30", "22", "28", "26", "accept"),
     ("50", "35", None, "30", "reject_floor"),
-    ("50", "35", "40", "38", "counter"),
+    ("50", "35", "40", "38", "accept"),
     ("50", "35", "40", "45", "accept_standing"),
     ("100", "80", "95", "95", "accept_standing"),  # meets standing
     ("100", "80", "95", "96", "accept_standing"),  # exceeds standing
@@ -426,8 +424,7 @@ def test_no_counter_above_standing_or_listed():
 
 def test_bug025_buyer_above_standing_is_accepted_not_countered():
     """The exact live failure: standing RM31.00, buyer offers RM31.50 — the
-    backend must ACCEPT (at the buyer's offer, capped at listed), never
-    counter RM31.50 after rejecting RM31.50."""
+    backend must ACCEPT at RM31.00 and keep the quoted and stored amounts aligned."""
     from unittest.mock import patch
 
     import domains.negotiation.tools.negotiation as neg
@@ -444,5 +441,6 @@ def test_bug025_buyer_above_standing_is_accepted_not_countered():
     ):
         result = neg.evaluate_offer.func("x", 31.5, 0, 0, messages=[{"role": "user", "content": "how about 31.5"}])
     assert result.startswith("ACCEPT"), result
-    # The authorized amount is the standing quote (price only moves down)
-    assert "RM31.00" in result
+    assert result.startswith("ACCEPT: Offer of RM31.00")
+    assert "RM31.50" not in result
+    assert neg.context.pending_discount.get() == 31.0

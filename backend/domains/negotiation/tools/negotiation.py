@@ -1,4 +1,3 @@
-import math
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated
 
@@ -17,12 +16,7 @@ from domains.negotiation.config import (
     DISCOUNT_SCORING_GUIDE,
     MAX_BARGAIN_ROUNDS_AT_FLOOR,
 )
-from domains.negotiation.offer_text import buyer_offer, is_firm_offer, latest_buyer_text
-
-# Hard upper bound on buyer-earned extra discounts (SPEC-116 / SEC-18).
-# The scoring guide only awards 0%, 5%, or 10%; clamping in code prevents
-# prompt injection from supplying 100% and forcing acceptance at the floor.
-MAX_EXTRA_DISCOUNT_PERCENT = 10.0
+from domains.negotiation.offer_text import buyer_offer, latest_buyer_text
 
 
 def _round_to_step(value: Decimal, step: Decimal) -> Decimal:
@@ -79,7 +73,7 @@ def evaluate_offer(
     Args:
         item_id: The item being negotiated
         offered_price: The price the buyer is offering
-        extra_discount_percent: Extra discount earned via assess_discount_eligibility (0, 5, or 10)
+        extra_discount_percent: Legacy argument. The current offer rules do not use it.
         current_price: The LOWEST price you (the seller) have already offered or agreed to
             earlier in THIS conversation. Pass 0 (or omit) if you have not yet made any
             counter-offer below the listed price. A negotiation can only move DOWN: the
@@ -88,9 +82,6 @@ def evaluate_offer(
     Returns:
         Recommendation on whether to accept, counter, or reject the offer
     """
-    # SPEC-116 / SEC-18: reject non-finite offers and clamp extra_discount_percent
-    # before any arithmetic so prompt injection cannot force acceptance at floor
-    # or trigger NaN/Inf edge cases.
     try:
         offer = positive_myr(offered_price)
     except ValueError:
@@ -98,11 +89,6 @@ def evaluate_offer(
     buyer_text = latest_buyer_text(messages) if messages is not None else ""
     if messages is not None and buyer_offer(buyer_text) != offer:
         return "CLARIFY: Ask the buyer for one clear offer amount. Do not accept, counter, or create checkout."
-
-    if not math.isfinite(extra_discount_percent) or extra_discount_percent < 0:
-        extra_discount_percent = 0.0
-    elif extra_discount_percent > MAX_EXTRA_DISCOUNT_PERCENT:
-        extra_discount_percent = MAX_EXTRA_DISCOUNT_PERCENT
 
     context_item_id = context.get_item_id()
     if messages is not None:
@@ -129,9 +115,6 @@ def evaluate_offer(
     except ValueError:
         return "Cannot evaluate - pricing could not be verified."
 
-    discount_amount = listed_price * Decimal(str(extra_discount_percent)) / 100
-    adjusted_threshold = max(listed_price - discount_amount, min_price)
-
     # Resolve standing price from server state (SPEC-084) so counters stay monotonic
     # across turns and ignore LLM-supplied current_price overrides (SPEC-116 / SEC-18).
     user_id = context.get_user_id()
@@ -150,7 +133,7 @@ def evaluate_offer(
             return "Cannot evaluate - pricing could not be verified."
         # A floor raised since the quote invalidates that quote. In particular,
         # do not turn a stale quote into an automatic offer at the new floor.
-        if standing >= min_price or messages is None:
+        if standing >= min_price:
             candidates.append(standing)
 
     # Clamp into [min_price, listed_price]
@@ -174,23 +157,13 @@ def evaluate_offer(
     counter = None
     accepted = False
 
-    if offer >= listed_price:
+    if offer >= listed_price and messages is None and anchor == listed_price:
         accepted = True
         result = f"ACCEPT: Offer of RM{offered_price} meets or exceeds listed price of RM{float(listed_price)}."
-        if messages is not None:
-            result = f"ACCEPT: Offer accepted at RM{anchor:.2f}. Ask the buyer to confirm this amount."
-    elif offer > min_price:
-        # SPEC-086 final business rule 1: an offer strictly above the
-        # seller's private minimum is accepted immediately at the offered
-        # price — no further counteroffer, regardless of the anchor.
+    elif offer > min_price or offer == anchor:
         accepted = True
-        if messages is not None:
-            result = f"ACCEPT: Offer of RM{offer:.2f} is authorized. Ask the buyer to confirm this amount."
-        else:
-            result = (
-                f"ACCEPT: Offer of RM{offered_price} matches or beats your current price of "
-                f"RM{anchor:.2f}. Take the deal."
-            )
+        agreed = min(offer, anchor)
+        result = f"ACCEPT: Offer of RM{agreed:.2f} is authorized. Ask the buyer to confirm this amount."
     elif offer == min_price:
         # SPEC-086 final business rule 2: an offer exactly at the private
         # minimum enters a three-round bargaining window. The first three
@@ -242,33 +215,6 @@ def evaluate_offer(
             3 * 86400,
             str(rounds),
         )
-    elif offer >= min_price and (offer >= anchor or offer >= adjusted_threshold or (use_sen and anchor - offer <= SEN)):
-        accepted = True
-        result = (
-            f"ACCEPT: Offer of RM{offered_price} matches or beats your current price of RM{anchor:.2f}. Take the deal."
-        )
-        if offer == min_price or use_sen or messages is not None:
-            result = f"ACCEPT: Offer of RM{min(offer, anchor):.2f} is authorized. Ask the buyer to confirm this amount."
-    elif offer >= min_price:
-        # Legacy concession path — only reachable for offers above the floor
-        # that somehow bypassed rules 1 and 2 (defensive; rules 1 and 2 cover
-        # all offers > min and == min).
-        counter = make_counter()
-        if counter is None and anchor < listed_price and is_firm_offer(buyer_text):
-            accepted = True
-            result = f"ACCEPT: Offer of RM{offer:.2f} is authorized. Ask the buyer to confirm this amount."
-        elif counter is None:
-            result = (
-                f"HOLD: Offer of RM{offered_price} is close to your price of RM{anchor:{quote_format}}. "
-                f"Restate RM{anchor:{quote_format}} and don't go lower this round."
-            )
-            if messages is not None and anchor < listed_price:
-                result += " Invite the buyer to state their final offer."
-        else:
-            result = (
-                f"COUNTER: Offer of RM{offered_price} is below your price of RM{anchor:{quote_format}}. "
-                f"Counter with RM{counter:{quote_format}} (must stay ≤ RM{anchor:{quote_format}} — never go back up)."
-            )
     else:
         # Below the floor — hold without disclosing min_price (SPEC-044/047/084).
         counter = None
@@ -290,7 +236,7 @@ def evaluate_offer(
     if user_id and item_id:
         try:
             active_price = None
-            if accepted and offer < listed_price:
+            if accepted and min(offer, anchor) < listed_price:
                 active_price = min(offer, anchor)
             elif counter is not None:
                 active_price = counter

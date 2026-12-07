@@ -316,12 +316,9 @@ async def test_firm_final_offer_reaches_seller_floor_and_checkout(gel_pen, fake_
     # Rule 2 round 1: the seller counters within [floor 35, standing 50].
     # The concession lands at RM45 (rounding to the RM5 step).
     assert "Counter with RM45" in await run_tool("evaluate_offer", "I offer RM35.00", 35)
-    # The buyer maintains the exact floor: rule 2 accepts after three
-    # completed bargaining rounds. Simulate the three rounds:
-    for _ in range(2):
-        await run_tool("evaluate_offer", "I maintain RM35.00", 35)
-    redis_client.setex("negotiation_rounds:buyer-023:pen", 60, "3")
-    redis_client.setex("negotiated_price:buyer-023:pen", 60, "35.00")
+    # Complete all three rounds through the tool before repeating the offer.
+    assert "Counter with RM40" in await run_tool("evaluate_offer", "I offer RM35.00", 35)
+    assert (await run_tool("evaluate_offer", final_offer, 35)).startswith("HOLD")
     agreed = await run_tool("evaluate_offer", final_offer, 35)
     assert agreed.startswith("ACCEPT: Offer of RM35.00")
     assert "confirm this amount" in agreed

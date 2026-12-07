@@ -16,11 +16,13 @@ already read it back with. These tests hold the rule that the tool now reads it
 back too, and that a model argument can only ever lower the anchor, never raise it.
 """
 
+import re
 from unittest.mock import patch
 
 import pytest
 
 from conftest import make_supabase_result
+from core.cache import redis_client
 from domains.negotiation import context
 from domains.negotiation.tools.negotiation import evaluate_offer
 
@@ -79,12 +81,17 @@ def test_a_below_floor_lowball_holds_the_conceded_price_not_the_list_price(item)
 
 
 def test_the_agent_is_never_told_to_go_back_up(item):
+    # SPEC-086 rule 1: RM150 is strictly above the floor (item min_price) —
+    # accepted immediately at the buyer's offer. The ratchet still holds: no
+    # quoted price may exceed the prior standing price (165.0).
     with _standing(165.0):
         result = _offer(150.0, current_price=0.0)
 
-    assert "COUNTER" in result or "HOLD" in result
-    quoted = [float(n) for n in __import__("re").findall(r"RM(\d+(?:\.\d+)?)", result)]
+    assert result.startswith("ACCEPT: Offer of RM150.00 ")
+    quoted = [float(n) for n in re.findall(r"RM(\d+(?:\.\d+)?)", result)]
     assert quoted and max(quoted) <= 165.0
+    assert float(redis_client.get("negotiated_price:buyer-1:i")) == 150.0
+    assert context.pending_discount.get() == 150.0
 
 
 # ---------------------------------------------------------------------------
@@ -116,11 +123,14 @@ def test_a_model_argument_below_the_standing_price_cannot_override_server_anchor
 # ---------------------------------------------------------------------------
 
 
-def test_no_standing_price_behaves_exactly_as_before(item):
+def test_first_floor_offer_counters_from_the_listed_price(item):
     with _standing(None):
-        result = _offer(150.0, current_price=0.0)
+        result = _offer(120.0, current_price=0.0)
 
-    assert "180" in result, "with nothing conceded yet the anchor is the listed price"
+    assert result.startswith("COUNTER:")
+    assert "below your price of RM180." in result
+    assert "Counter with RM165" in result
+    assert context.pending_discount.get() == 165.0
 
 
 def test_a_standing_price_below_the_floor_is_clamped_up_to_the_floor(item):
@@ -142,7 +152,10 @@ def test_a_lookup_failure_degrades_to_the_listed_price_anchor(item):
     with patch("domains.billing.pricing.active_negotiated_price", boom):
         result = _offer(150.0, current_price=0.0)
 
-    assert "COUNTER" in result or "HOLD" in result
+    # SPEC-086 rule 1: a lookup failure degrades to the listed-price anchor;
+    # the above-floor offer is still accepted.
+    assert result.startswith("ACCEPT: Offer of RM150.00 ")
+    assert float(redis_client.get("negotiated_price:buyer-1:i")) == 150.0
 
 
 # ---------------------------------------------------------------------------

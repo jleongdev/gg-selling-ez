@@ -21,7 +21,6 @@ negotiation floor and is revoked from anon/authenticated at the column level
 `agent.context.set_context(item_id=...)` first.
 """
 
-
 import pytest
 
 from conftest import make_supabase_result
@@ -226,7 +225,7 @@ def test_offer_matches_prior_anchor_is_accept(fake_supabase, patch_supabase):
 
     result = _invoke_offer(item_id="i", offered_price=85.0)
 
-    assert result == "ACCEPT: Offer of RM85.0 matches or beats your current price of RM85.00. Take the deal."
+    assert result == "ACCEPT: Offer of RM85.00 is authorized. Ask the buyer to confirm this amount."
 
 
 def test_extra_discount_lowers_threshold_enough_to_accept_below_anchor(fake_supabase, patch_supabase):
@@ -239,13 +238,13 @@ def test_extra_discount_lowers_threshold_enough_to_accept_below_anchor(fake_supa
 
     result = _invoke_offer(item_id="i", offered_price=90.0, extra_discount_percent=10)
 
-    assert result == "ACCEPT: Offer of RM90.0 matches or beats your current price of RM100.00. Take the deal."
+    assert result == "ACCEPT: Offer of RM90.00 is authorized. Ask the buyer to confirm this amount."
 
 
 # --- evaluate_offer: ACCEPT_FLOOR -------------------------------------------
 
 
-def test_offer_at_anchor_equal_to_min_price_is_accept_floor(fake_supabase, patch_supabase):
+def test_offer_matching_an_existing_quote_at_the_floor_is_accepted(fake_supabase, patch_supabase):
     """Server-side standing price 70 sits at min_price (70); an offer of
     exactly 70 both meets the anchor and sits at the absolute floor."""
     _set_item(fake_supabase, {"price": 100, "min_price": 70})
@@ -255,10 +254,8 @@ def test_offer_at_anchor_equal_to_min_price_is_accept_floor(fake_supabase, patch
 
     result = _invoke_offer(item_id="i", offered_price=70.0)
 
-    assert result == (
-        "HOLD: RM70.00 is below what the item is worth. "
-        "If this is truly your best price, say so again and I'll consider it seriously."
-    )
+    assert result == "ACCEPT: Offer of RM70.00 is authorized. Ask the buyer to confirm this amount."
+    assert redis_client.get("negotiation_rounds:buyer-1:i") is None
 
 
 def test_large_extra_discount_clamps_to_10_percent_and_threshold_clamps_to_min_price(fake_supabase, patch_supabase):

@@ -1,6 +1,5 @@
 """TDD regression tests for SPEC-116 (2026-11-20 White-Box Security Audit, SEC-16..SEC-25)."""
 
-
 import io
 import json
 import threading
@@ -246,18 +245,22 @@ async def test_sec17_signup_callback_session_is_not_a_recovery_session(client, m
 # ---------------------------------------------------------------------------
 
 
-def test_sec18_evaluate_offer_clamps_extra_discount_percent_to_10(fake_supabase, patch_supabase):
+def test_sec18_model_discount_cannot_change_the_authorized_offer_or_floor(fake_supabase, patch_supabase):
     fake_supabase.table.return_value.select.return_value.eq.return_value.execute.return_value = make_supabase_result(
         [{"id": "i", "price": 1000.0, "min_price": 500.0}]
     )
     patch_supabase("core.connector", admin=fake_supabase)
     context.set_context(user_id="buyer-1", item_id="i")
 
-    # Even if prompt injection passes 100% discount, threshold clamps to 10% off (RM900),
-    # so RM600 is countered, NOT accepted at floor.
+    rejected = evaluate_offer.func(item_id="i", offered_price=499.99, extra_discount_percent=100.0)
+    assert rejected.startswith("REJECT_FLOOR:")
+    assert redis_client.get("negotiated_price:buyer-1:i") is None
+
+    expected = evaluate_offer.func(item_id="i", offered_price=600.0, extra_discount_percent=0.0)
     result = evaluate_offer.func(item_id="i", offered_price=600.0, extra_discount_percent=100.0)
-    assert result.startswith("COUNTER:")
-    assert redis_client.get("negotiated_price:buyer-1:i") != "600.0"
+    assert result == expected
+    assert result.startswith("ACCEPT: Offer of RM600.00")
+    assert float(redis_client.get("negotiated_price:buyer-1:i")) == 600.0
 
 
 def test_sec18_evaluate_offer_ignores_llm_current_price_override(fake_supabase, patch_supabase):
