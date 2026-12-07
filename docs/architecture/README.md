@@ -6,17 +6,19 @@
 
 ## High-Level Topology
 
-```
-Telegram Sellers ──▶ Telegram Bot Webhook (/webhooks/telegram)
-                                │
-                                ▼
-Buyers (React/Next.js) ──▶ FastAPI Backend (Vercel) ──▶ ILMU AI Cloud (ilmu-v3.1 / ilmu-vision-v1.3)
-Admins (Console)      ──▶       │
-                                ├──▶ Supabase (Postgres + Auth)
-                                ├──▶ Upstash Redis (Sessions, rate limits, bot state)
-                                ├──▶ Cloudflare R2 (Item images CDN)
-                                ├──▶ Stripe Checkout (Escrow payments)
-                                └──▶ Resend / Mailpit (Transactional emails)
+```mermaid
+flowchart LR
+    Sellers["Telegram Sellers"] --> Webhook["Telegram Bot Webhook (/webhooks/telegram)"]
+    Webhook --> Backend
+    Buyers["Buyers (React / Next.js)"] --> Backend["FastAPI Backend (Vercel)"]
+    Admins["Admins (Admin Console)"] --> Backend
+
+    Backend --> ILMU["ILMU AI Cloud (ilmu-v3.1 / ilmu-vision-v1.3)"]
+    Backend --> Supabase["Supabase (Postgres + Auth)"]
+    Backend --> Redis["Upstash Redis (Sessions, rate limits, bot state)"]
+    Backend --> R2["Cloudflare R2 (Item images CDN)"]
+    Backend --> Stripe["Stripe Checkout (Escrow payments)"]
+    Backend --> Email["Resend / Mailpit (Transactional emails)"]
 ```
 
 ---
