@@ -67,17 +67,64 @@ def issued_payment_urls(user_id: str | None, item_id: str | None) -> set[str]:
     return urls
 
 
+def recover_payment_url(user_id: str | None, item_id: str | None) -> str | None:
+    """Issue the real link when the model wrote one without calling the tool.
+
+    Observed in the demo run: the buyer accepts the agent's counter, the agent
+    says "Let me generate your checkout link…" and writes a link, but never calls
+    `create_checkout_link`. The buyer then sees `STRIPPED_NOTICE` and must ask again.
+
+    The server already records the price it quoted (`active_negotiated_price`),
+    so it creates the link itself at that price. `create_checkout_link` still
+    runs every check (floor, standing price, availability). Returns None when
+    there is no recorded price or anything fails; the caller then strips.
+    """
+    if not user_id or not item_id:
+        return None
+    try:
+        from domains.billing import BillingService
+
+        from . import context
+        from .tools.payment import create_checkout_link
+
+        # The tool reads the buyer from the request context: never issue a link
+        # for anyone other than the buyer this text is going to.
+        if context.get_user_id() != user_id:
+            return None
+        price = BillingService.get_active_negotiated_price(user_id, item_id)
+        if price is None:
+            return None
+        create_checkout_link.invoke({"item_id": item_id, "agreed_price": price})
+        pending = BillingService.get_pending_payment(user_id, item_id)
+        if pending and pending.get("payment_url"):
+            logger.info(f"Issued the payment link the agent forgot to create: item_id={item_id} price=RM{price:.2f}")
+            return str(pending["payment_url"])
+    except Exception as e:  # noqa: BLE001 — fall back to stripping
+        logger.warning(f"Could not recover a payment link, stripping: {e}")
+    return None
+
+
 def sanitize_payment_links(text: str, user_id: str | None, item_id: str | None) -> str:
-    """Remove every markdown link whose URL this server did not issue."""
+    """Remove every markdown link whose URL this server did not issue.
+
+    A fabricated link is first swapped for a real one when the buyer has a
+    recorded agreed price (`recover_payment_url`).
+    """
     if not text or "](" not in text:
         return text
 
     allowed = issued_payment_urls(user_id, item_id)
+    recovered: list[str | None] = []
 
     def replace(match: re.Match) -> str:
         url = match.group(2)
         if url in allowed:
             return match.group(0)
+        if not recovered:
+            recovered.append(recover_payment_url(user_id, item_id))
+        if recovered[0]:
+            logger.warning(f"Replaced a payment link the server never issued: {url}")
+            return f"[{match.group(1)}]({recovered[0]})"
         logger.warning(f"Stripped a payment link the server never issued: {url}")
         return STRIPPED_NOTICE
 

@@ -53,6 +53,7 @@ dev = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = ["recovery: runs the real payment-link recovery path (tests/test_payment_link_guard.py)"]
 addopts = "-ra --cov=. --cov-report=term-missing --cov-report=html --cov-report=xml"
 
 [tool.coverage.run]

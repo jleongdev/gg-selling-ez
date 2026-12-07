@@ -31,6 +31,16 @@ def _issued(urls):
     return patch("domains.negotiation.link_guard.issued_payment_urls", lambda _u, _i: set(urls))
 
 
+@pytest.fixture(autouse=True)
+def _no_recovery(request):
+    """Most tests judge stripping alone; recovery has its own tests below."""
+    if "recovery" in request.keywords:
+        yield
+        return
+    with patch("domains.negotiation.link_guard.recover_payment_url", lambda _u, _i: None):
+        yield
+
+
 # ---------------------------------------------------------------------------
 # S1-S4 — what survives
 # ---------------------------------------------------------------------------
@@ -255,3 +265,75 @@ def test_another_items_link_is_stripped_when_an_item_is_in_context():
         assert issued_payment_urls(USER, ITEM) == set()
         assert issued_payment_urls(USER, None) == {other}
         assert other not in sanitize_payment_links(f"[Pay]({other})", USER, ITEM)
+
+
+# ---------------------------------------------------------------------------
+# Recovery — the agent wrote a link but never called create_checkout_link
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.recovery
+def test_a_fabricated_link_is_replaced_by_the_real_one_when_a_price_was_agreed():
+    calls = []
+    with (
+        _issued([]),
+        patch("domains.negotiation.link_guard.recover_payment_url", lambda u, i: calls.append((u, i)) or REAL),
+    ):
+        out = sanitize_payment_links(f"Let me generate it!\n[Pay RM439]({FABRICATED})", USER, ITEM)
+
+    assert out == f"Let me generate it!\n[Pay RM439]({REAL})"
+    assert calls == [(USER, ITEM)]
+
+
+@pytest.mark.recovery
+def test_recovery_runs_once_per_message():
+    calls = []
+    with (
+        _issued([]),
+        patch("domains.negotiation.link_guard.recover_payment_url", lambda u, i: calls.append(1) or REAL),
+    ):
+        sanitize_payment_links(f"[a]({FABRICATED}) [b]({FABRICATED}x)", USER, ITEM)
+    assert len(calls) == 1
+
+
+@pytest.mark.recovery
+def test_without_an_agreed_price_no_link_is_created_and_the_link_is_stripped():
+    from domains.negotiation import link_guard
+
+    with (
+        _issued([]),
+        patch("domains.negotiation.context.get_user_id", lambda: USER),
+        patch("domains.billing.BillingService.get_active_negotiated_price", lambda _u, _i: None),
+        patch("domains.negotiation.tools.payment.create_checkout_link") as tool,
+    ):
+        out = link_guard.sanitize_payment_links(f"[Pay]({FABRICATED})", USER, ITEM)
+
+    tool.invoke.assert_not_called()
+    assert STRIPPED_NOTICE in out
+
+
+@pytest.mark.recovery
+def test_recovery_uses_the_recorded_price_and_returns_the_issued_url():
+    from domains.negotiation import link_guard
+
+    with (
+        patch("domains.negotiation.context.get_user_id", lambda: USER),
+        patch("domains.billing.BillingService.get_active_negotiated_price", lambda _u, _i: 439.0),
+        patch("domains.billing.BillingService.get_pending_payment", lambda _u, _i: {"payment_url": REAL}),
+        patch("domains.negotiation.tools.payment.create_checkout_link") as tool,
+    ):
+        assert link_guard.recover_payment_url(USER, ITEM) == REAL
+
+    tool.invoke.assert_called_once_with({"item_id": ITEM, "agreed_price": 439.0})
+
+
+@pytest.mark.recovery
+def test_recovery_never_issues_for_a_different_buyer_than_the_request():
+    from domains.negotiation import link_guard
+
+    with (
+        patch("domains.negotiation.context.get_user_id", lambda: "someone-else"),
+        patch("domains.negotiation.tools.payment.create_checkout_link") as tool,
+    ):
+        assert link_guard.recover_payment_url(USER, ITEM) is None
+    tool.invoke.assert_not_called()
