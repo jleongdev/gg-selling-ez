@@ -108,7 +108,49 @@ API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000").rstrip("/")
 ADMIN_PREFIX = "/admin"
 
 _is_https = FRONTEND_URL.startswith("https://")
-_default_cookie_domain = None
+
+
+# Public suffixes where sibling hosts belong to strangers; browsers refuse them.
+_SHARED_HOSTING_SUFFIXES = {
+    "vercel.app",
+    "netlify.app",
+    "herokuapp.com",
+    "pages.dev",
+    "workers.dev",
+    "onrender.com",
+    "fly.dev",
+}
+
+
+def _shared_cookie_domain(frontend_url: str, api_url: str) -> str | None:
+    """The parent domain the storefront and the API share, as a cookie Domain.
+
+    The API sets the readable CSRF cookie, and storefront JS must read it to
+    echo it in `X-CSRF-Token`. On https://www.example.app and
+    https://api.example.app a host-only cookie stays on the API host, so every
+    mutation fails CSRF. Returns ".example.app" there. Returns None for
+    localhost, IP hosts, and hosts with no shared parent: a host-only cookie
+    already works when both run on one host.
+    """
+    from urllib.parse import urlparse
+
+    a = (urlparse(frontend_url).hostname or "").lower()
+    b = (urlparse(api_url).hostname or "").lower()
+    if not a or not b or a == b or "." not in a or a.replace(".", "").isdigit():
+        return None
+    a_labels, b_labels = a.split("."), b.split(".")
+    common: list[str] = []
+    for x, y in zip(reversed(a_labels), reversed(b_labels), strict=False):
+        if x != y:
+            break
+        common.insert(0, x)
+    # A registrable domain has at least two labels; never set a public suffix.
+    if len(common) < 2 or ".".join(common) in _SHARED_HOSTING_SUFFIXES:
+        return None
+    return "." + ".".join(common)
+
+
+_default_cookie_domain = _shared_cookie_domain(FRONTEND_URL, API_BASE_URL)
 LEGACY_SESSION_COOKIE_DOMAIN = None
 
 # Admin session / 2FA configuration.
@@ -153,7 +195,7 @@ USER_SIGNUP_TTL = int(os.getenv("USER_SIGNUP_TTL", "86400"))
 CSRF_COOKIE_NAME = os.getenv("CSRF_COOKIE_NAME", "csrf_token")
 CSRF_COOKIE_SECURE = os.getenv("CSRF_COOKIE_SECURE", "true" if _is_https else "false").lower() == "true" and _is_https
 CSRF_COOKIE_SAMESITE = os.getenv("CSRF_COOKIE_SAMESITE", "lax").lower()
-CSRF_COOKIE_DOMAIN = os.getenv("CSRF_COOKIE_DOMAIN", _default_cookie_domain)
+CSRF_COOKIE_DOMAIN = os.getenv("CSRF_COOKIE_DOMAIN") or _default_cookie_domain
 
 # The Supabase Storage bucket user media lived in before SPEC-108. Read-only
 # now: `core.media` maps its public URLs, still in older rows, onto R2 keys.

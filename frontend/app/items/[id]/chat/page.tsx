@@ -403,6 +403,13 @@ export default function ChatPage({
     const next = `/items/${itemId}/chat`;
     return (
       <div className="mx-auto max-w-md py-12">
+        <Link
+          href={`/items/${itemId}`}
+          className="mb-6 inline-flex items-center gap-1 text-sm font-medium text-coffee underline hover:text-ink"
+        >
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to item
+        </Link>
         <h1 className="text-2xl font-bold text-ink">Sign in to negotiate</h1>
         <p className="mt-2 text-sm text-coffee">
           The sales agent needs to know who it is talking to. Sign in or create an
@@ -419,13 +426,6 @@ export default function ChatPage({
             Register
           </Link>
         </div>
-        <Link
-          href={`/items/${itemId}`}
-          className="inline-flex items-center gap-1 text-sm font-medium text-coffee underline"
-        >
-          <ArrowLeft size={15} aria-hidden="true" />
-          Back to item
-        </Link>
       </div>
     );
   }

@@ -422,37 +422,31 @@ _SEEN_UPDATE_KEY = "tg:media_seen:{update_id}"
 
 # An album arrives as one update per photo. The first photo of the album waits
 # this long for the rest, then processes them together (no reply per photo).
+#
+# Do not rely on that wait catching every photo. Telegram may deliver one
+# chat's updates one at a time: then the rest of the album only arrives after
+# the first request returns, which is after the analysis. Those photos are
+# merged into the draft when they arrive and again at publish (see
+# `merge_album_photos`), so the listing keeps every photo either way.
 ALBUM_SETTLE_SECONDS = 2.0
-_ALBUM_TTL = 120
+# Long enough to cover review and publish of the draft the album started.
+_ALBUM_TTL = 3600
 
 
-async def _handle_album_photo(chat_id: int, telegram_id: int, message: dict, largest: dict) -> None:
-    """Collect an album's photos in Redis; the first one runs the analysis once.
+def album_key(chat_id: int, group: str) -> str:
+    return f"tg:album:{chat_id}:{group}"
 
-    Each album photo is its own webhook request, possibly concurrent, so the
-    photos go into a Redis list (atomic) instead of the conversation state. The
-    request that claims the album leader key waits for the rest to land, merges
-    them into the state and starts the analysis. The others return silently.
+
+def merge_album_photos(state: dict) -> int:
+    """Copy photos from the draft's album list into `state["photos"]`.
+
+    Deduplicates by file_unique_id and stops at MAX_PHOTOS. Returns how many
+    album photos did not fit. Safe to call repeatedly.
     """
-    from domains.webhooks.telegram_state import get_state
-
-    group = message["media_group_id"]
-    items_key = f"tg:album:{chat_id}:{group}"
-    entry = {
-        "file_id": largest["file_id"],
-        "file_unique_id": largest.get("file_unique_id"),
-        "caption": (message.get("caption") or "").strip(),
-    }
-    redis_client.rpush(items_key, json.dumps(entry))
-    redis_client.expire(items_key, _ALBUM_TTL)
-    if not redis_client.set(f"{items_key}:leader", "1", nx=True, ex=_ALBUM_TTL):
-        return
-
-    await asyncio.sleep(ALBUM_SETTLE_SECONDS)
-    entries = [json.loads(raw) for raw in redis_client.lrange(items_key, 0, -1)]
-    state = await get_state(chat_id) or {"step": "photos", "telegram_id": telegram_id}
-    if state.get("step") != "photos":
-        return
+    key = state.get("album_key")
+    if not key:
+        return 0
+    entries = [json.loads(raw) for raw in redis_client.lrange(key, 0, -1)]
     buffered = state.setdefault("photos", [])
     seen = {p.get("file_unique_id") for p in buffered}
     skipped = 0
@@ -466,9 +460,48 @@ async def _handle_album_photo(chat_id: int, telegram_id: int, message: dict, lar
         buffered.append({"file_id": item["file_id"], "file_unique_id": item.get("file_unique_id")})
         if item.get("caption"):
             state.setdefault("captions", []).append(item["caption"])
+    return skipped
+
+
+async def _handle_album_photo(chat_id: int, telegram_id: int, message: dict, largest: dict) -> None:
+    """Collect an album's photos in Redis; the first one runs the analysis once.
+
+    Each album photo is its own webhook request, so the photos go into a Redis
+    list (atomic) instead of the conversation state. The request that claims
+    the album leader key waits for the rest, merges them into the state and
+    starts the analysis. A photo that arrives after the draft exists is added
+    to that draft.
+    """
+    from domains.webhooks.telegram_state import get_state
+
+    items_key = album_key(chat_id, message["media_group_id"])
+    entry = {
+        "file_id": largest["file_id"],
+        "file_unique_id": largest.get("file_unique_id"),
+        "caption": (message.get("caption") or "").strip(),
+    }
+    redis_client.rpush(items_key, json.dumps(entry))
+    redis_client.expire(items_key, _ALBUM_TTL)
+    if not redis_client.set(f"{items_key}:leader", "1", nx=True, ex=_ALBUM_TTL):
+        state = await get_state(chat_id)
+        if state and state.get("album_key") == items_key and state.get("step") != "photos":
+            # Late photo of an album whose draft already exists.
+            merge_album_photos(state)
+            await set_state(chat_id, state)
+        return
+
+    await asyncio.sleep(ALBUM_SETTLE_SECONDS)
+    state = await get_state(chat_id) or {"step": "photos", "telegram_id": telegram_id}
+    if state.get("step") != "photos":
+        return
+    state["album_key"] = items_key
+    skipped = merge_album_photos(state)
     await set_state(chat_id, state)
 
-    note = f"Got {len(buffered)} photo{'s' if len(buffered) != 1 else ''}."
+    count = len(state["photos"])
+    # An album always has at least 2 photos; seeing 1 means the rest are still
+    # on their way, so do not state a count that will be wrong.
+    note = f"Got {count} photos." if count > 1 else "Got your photos."
     if skipped:
         note += f" I can use up to {MAX_PHOTOS}, so I skipped {skipped}."
     await _send(chat_id, f"{note} Analysing your item now…")
@@ -782,6 +815,8 @@ async def _publish_locked(chat_id: int, state: dict, key: str, op: str, catalog_
             return
 
     if needs_insert:
+        # Album photos that arrived after the analysis (SPEC-082 albums).
+        merge_album_photos(state)
         photos = state.get("photos", [])
         if not photos:
             await _send(chat_id, "Your draft has no photos. Please send 1 to 4 photos first.")

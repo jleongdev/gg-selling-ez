@@ -66,8 +66,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [applyUser]);
 
   const signOut = useCallback(async () => {
-    await apiLogout();
-    applyUser(null);
+    try {
+      await apiLogout();
+    } finally {
+      // Sign out locally even when the server call fails, so the button
+      // never looks dead.
+      applyUser(null);
+    }
   }, [applyUser]);
 
   return (

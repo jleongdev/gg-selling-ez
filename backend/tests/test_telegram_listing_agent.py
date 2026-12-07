@@ -367,6 +367,46 @@ async def test_duplicate_media_group_update_does_not_duplicate_photo(
     assert len(state["photos"]) == 1
 
 
+async def test_album_delivered_one_at_a_time_keeps_every_photo(
+    client, mock_send, mock_seller_service, mock_catalog_service, registered_state, monkeypatch
+):
+    """Prod webhook: Telegram sends the next album photo only after the first
+    request returns, which is after the analysis made the draft."""
+    from domains.webhooks import telegram_listing
+    from domains.webhooks.telegram_state import set_state
+
+    monkeypatch.setattr(telegram_listing, "ALBUM_SETTLE_SECONDS", 0.01)
+
+    async def fake_analysis(chat_id, state):
+        state["step"] = "review"
+        await set_state(chat_id, state)
+
+    monkeypatch.setattr(telegram_listing, "start_analysis", fake_analysis)
+
+    for i, fid in enumerate(["s1", "s2", "s3", "s4"], 1):
+        res = await _post(client, _photo_update(i, registered_state, fid, group="mg-seq"))
+        assert res.status_code == 200
+
+    state = json.loads(cache.redis_client.get(f"tg:state:{registered_state}"))
+    assert state["step"] == "review"
+    assert [p["file_id"] for p in state["photos"]] == ["s1-large", "s2-large", "s3-large", "s4-large"]
+    texts = _texts(mock_send)
+    assert "Got your photos" in texts and "Got 1 photo" not in texts
+    assert "Create Listing" not in texts
+
+
+def test_merge_album_photos_adds_late_photos_once():
+    from domains.webhooks.telegram_listing import album_key, merge_album_photos
+
+    key = album_key(9100, "mg-pub")
+    for fid in ("p1", "p2", "p1"):
+        cache.redis_client.rpush(key, json.dumps({"file_id": fid, "file_unique_id": f"u-{fid}", "caption": ""}))
+    state = {"album_key": key, "photos": [{"file_id": "p1", "file_unique_id": "u-p1"}]}
+    assert merge_album_photos(state) == 0
+    assert merge_album_photos(state) == 0
+    assert [p["file_id"] for p in state["photos"]] == ["p1", "p2"]
+
+
 async def test_five_photos_rejected_with_guidance(
     client, mock_send, mock_seller_service, mock_catalog_service, registered_state
 ):
