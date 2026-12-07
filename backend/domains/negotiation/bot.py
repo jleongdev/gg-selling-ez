@@ -31,7 +31,7 @@ from .context import (
     set_context,
 )
 from .knowledge import item_knowledge_card, turn_needs_vision
-from .link_guard import sanitize_payment_links, split_safe_prefix
+from .link_guard import sanitize_negotiation_contradictions, sanitize_payment_links, split_safe_prefix
 from .llm_factory import ProviderInfo, current_provider, get_chat_model, llm_session
 from .memory import ConversationMemory
 from .shipping_confirm import apply_saved_shipping_on_yes
@@ -531,6 +531,9 @@ async def chat(
 
     # SPEC-088: a payment URL leaves here only if this server issued it.
     agent_response = sanitize_payment_links(agent_response, user_id, item_id)
+    agent_response = sanitize_negotiation_contradictions(
+        agent_response, _authorized_negotiated_price(user_id, item_id), item_id
+    )
 
     # Save agent response, with the tools it called (SPEC-087) so the next turn's
     # transcript shows the call rather than just its conclusion.
@@ -594,6 +597,20 @@ async def _persist_stream(user_id, item_id, collected, streamed_calls, streamed_
         "ai",
         trace,
     )
+
+
+def _authorized_negotiated_price(user_id: str | None, item_id: str | None) -> float | None:
+    """The backend-authorized negotiated price for this buyer/item, if one is
+    currently active. None when no acceptance has been recorded. This is the
+    authoritative value the streamed prose must not contradict (BUG-025)."""
+    if not user_id or not item_id:
+        return None
+    try:
+        from domains.billing import BillingService
+
+        return BillingService.get_active_negotiated_price(user_id, item_id)
+    except Exception:
+        return None
 
 
 async def chat_stream(
@@ -694,12 +711,18 @@ async def chat_stream(
                 safe, link_buffer = split_safe_prefix(link_buffer)
                 if safe:
                     safe = sanitize_payment_links(safe, user_id, item_id)
+                    safe = sanitize_negotiation_contradictions(
+                        safe,
+                        _authorized_negotiated_price(user_id, item_id),
+                        item_id,
+                    )
                     collected.append(safe)
                     yield safe
 
     # Anything still held back was never closed — judge it and let it go.
     if link_buffer:
         tail = sanitize_payment_links(link_buffer, user_id, item_id)
+        tail = sanitize_negotiation_contradictions(tail, _authorized_negotiated_price(user_id, item_id), item_id)
         if tail:
             collected.append(tail)
             yield tail

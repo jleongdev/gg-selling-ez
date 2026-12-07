@@ -284,6 +284,7 @@ PRICE_DEFENSE_LEVEL = 8
 # never RM94.32. Lower the ratio for a stickier agent, raise it for a softer one.
 # A rounded concession of 0 (buyer within one step of our price) means HOLD, not
 # counter. Below-floor offers concede nothing at all — the agent holds.
+MAX_BARGAIN_ROUNDS_AT_FLOOR = 3
 COUNTER_CONCESSION_RATIO = 0.25
 COUNTER_STEP_RM = 5.0
 

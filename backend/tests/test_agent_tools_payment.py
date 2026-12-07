@@ -267,7 +267,8 @@ def test_create_checkout_stripe_error_returns_message(patch_supabase, fake_supab
 
     result = _checkout(item_id="item-1", agreed_price=80.0)
 
-    assert result == "Error creating payment link: stripe is down"
+    assert result == "Error creating payment link. Please try again."
+    fake_stripe.v1.payment_links.create.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

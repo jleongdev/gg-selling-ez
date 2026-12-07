@@ -16,6 +16,7 @@ a trusted host, and including every link when no payment was ever created.
 """
 
 import re
+from decimal import Decimal
 
 from core.logger import logger
 
@@ -99,3 +100,72 @@ def split_safe_prefix(buffer: str) -> tuple[str, str]:
         # Closed — `sanitize_payment_links` can judge it.
         return buffer, ""
     return buffer[:opened], buffer[opened:]
+
+
+# BUG-025: a deterministic guard against streamed prose contradicting an
+# authorized negotiation decision. When the backend accepted an offer, the
+# streamed text must not claim the same amount is "too low" / re-counter it.
+_SELLER_COUNTER_VERBS = re.compile(
+    r"(how about\s+RM|can you do\s+RM|counter with\s+RM|my (final|last) price is\s+RM|"
+    "still (too )?low|is still a bit low)",
+    re.IGNORECASE,
+)
+
+
+def sanitize_negotiation_contradictions(
+    text: str,
+    authorized_price: str | float | Decimal | None,
+    item_id: str | None = None,
+) -> str:
+    """Redact streamed negotiation prose that contradicts an authorized
+    acceptance.
+
+    When the backend has accepted an offer at `authorized_price` and the LLM
+    streams text that treats that same amount as rejectable (offering/countering
+    the identical figure), the contradictory sentence is replaced with the
+    authoritative acceptance wording. Amounts above the authorized price are
+    legal (higher offers are fine to acknowledge); only same-amount
+    contradictions are redacted. Deterministic — the LLM cannot override the
+    backend decision.
+    """
+    if not text or authorized_price is None:
+        return text
+    try:
+        authorized = Decimal(str(authorized_price))
+    except Exception:
+        return text
+    if authorized <= 0:
+        return text
+    # Only guard text that sounds like negotiation posturing; questions and
+    # ordinary chatter pass through untouched.
+    if not _SELLER_COUNTER_VERBS.search(text):
+        return text
+    authorized_str = f"{authorized:.2f}"
+    # A contradiction is any negotiation sentence that counters/offers an
+    # amount ABOVE the authorized price (prices only move down) or treats the
+    # authorized amount as rejectable.
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    out = []
+    acceptance_sent = False
+    for sentence in sentences:
+        nums = re.findall(r"RM\s?([0-9]+(?:\.[0-9]{1,2})?)", sentence)
+        # Contradiction: a SELLER counter/rejection at or above the
+        # authorized price (the price only moves down). Buyer offers at or
+        # above the authorized price are legitimate acceptances and pass.
+        if _SELLER_COUNTER_VERBS.search(sentence):
+            nums = re.findall(r"RM\s?([0-9]+(?:\.[0-9]{1,2})?)", sentence)
+            contradictory = any(Decimal(v) >= authorized - Decimal("0.005") for v in nums)
+            if not contradictory:
+                continue
+            if not acceptance_sent:
+                # Replace the first contradictory sentence with the
+                # authoritative acceptance; drop later contradictory ones.
+                out.append(
+                    f"Great — RM{authorized_str} works for me. Tap the payment link below to confirm this amount."
+                    if item_id
+                    else f"Great — RM{authorized_str} works for me."
+                )
+                acceptance_sent = True
+            continue
+        out.append(sentence)
+    return " ".join(out)

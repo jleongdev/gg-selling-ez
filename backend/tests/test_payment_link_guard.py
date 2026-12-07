@@ -9,6 +9,7 @@ than a host. Observed in production, with the SPEC-087 trace proving no tool ran
 "Deal Agreed / Secured by Stripe" tile — over a URL that does not exist.
 """
 
+import itertools
 from unittest.mock import patch
 
 import pytest
@@ -17,6 +18,7 @@ from domains.negotiation.link_guard import (
     PAY_LINK_RE,
     STRIPPED_NOTICE,
     issued_payment_urls,
+    sanitize_negotiation_contradictions,
     sanitize_payment_links,
     split_safe_prefix,
 )
@@ -255,3 +257,192 @@ def test_another_items_link_is_stripped_when_an_item_is_in_context():
         assert issued_payment_urls(USER, ITEM) == set()
         assert issued_payment_urls(USER, None) == {other}
         assert other not in sanitize_payment_links(f"[Pay]({other})", USER, ITEM)
+
+
+# ---------------------------------------------------------------------------
+# BUG-025: streamed negotiation prose cannot contradict an authorized decision
+# ---------------------------------------------------------------------------
+
+
+def test_contradictory_counter_of_authorized_acceptance_is_redacted():
+    """The exact live failure: backend accepted at RM31.00 (standing offer),
+    buyer offered RM31.50, and the LLM streamed 'RM31.5 is still a bit low…
+    How about RM31.50?' — rejecting the buyer's higher offer and re-countering
+    above the authorized price."""
+
+    streamed = "RM31.5 is still a bit low for this item. How about RM31.50?"
+    out = sanitize_negotiation_contradictions(streamed, "31.00", "item-1")
+    assert "still a bit low" not in out.lower()
+    assert "31.50" not in out
+    assert "RM31.00" in out  # authoritative acceptance wording
+
+
+def test_amounts_above_authorized_are_also_contradictions():
+    """The seller's price only moves down: a counter above the authorized
+    amount is prohibited and redacted."""
+
+    out = sanitize_negotiation_contradictions("How about RM35 then?", "31.00", "item-1")
+    assert "How about RM35" not in out
+    assert "RM31.00" in out
+
+
+def test_acceptance_of_the_exact_floor_is_reachable():
+    """A buyer offering exactly the private minimum is accepted — the same
+    wording guard never redacts an authorized acceptance below the counter."""
+
+    text = "Deal — RM30.00 works for me."
+    out = sanitize_negotiation_contradictions(text, "30.00", "item-1")
+    # A sentence at exactly the authorized price is an acceptance, not a
+    # contradiction — it passes through with content preserved.
+    assert "RM30.00" in out
+    assert "works for me" in out
+
+
+def test_questions_and_higher_offers_are_not_redacted():
+
+    assert sanitize_negotiation_contradictions("Is this bottle 750ml?", "31.00", "item-1") == "Is this bottle 750ml?"
+    out = sanitize_negotiation_contradictions("Great, RM40 is my budget, deal?", "31.00", "item-1")
+    # A buyer offering MORE than the authorized amount is fine to acknowledge:
+    # the amount differs from the authorized price and the seller accepts at
+    # the buyer's offer, so this is not a contradiction.
+    assert "RM40" in out
+
+
+def test_no_authorized_price_means_no_redaction():
+
+    text = "How about RM50?"
+    assert sanitize_negotiation_contradictions(text, None, "item-1") == text
+
+
+# ---------------------------------------------------------------------------
+# BUG-029: scenario matrix + pricing invariant tests (deterministic)
+# ---------------------------------------------------------------------------
+
+# expect: accept = authorized acceptance; counter = concession path; reject =
+# below-floor hold. Plain offers below the anchor counter (documented policy);
+# firm final offers and offers meeting the anchor accept; exact-floor acceptance
+# is reachable via the firm-offer path (covered by test_no_counter...).
+SCENARIOS = [
+    ("2.50", "0.80", None, "1.00", "reject_floor"),
+    ("2.50", "0.80", None, "2.00", "counter"),
+    ("2.50", "0.80", None, "2.50", "accept"),  # meets listed price
+    ("30", "22", None, "20", "reject_floor"),
+    ("30", "22", "28", "28", "accept_standing"),
+    ("30", "22", "28", "26", "counter"),
+    ("50", "35", None, "30", "reject_floor"),
+    ("50", "35", "40", "38", "counter"),
+    ("50", "35", "40", "45", "accept_standing"),
+    ("100", "80", "95", "95", "accept_standing"),  # meets standing
+    ("100", "80", "95", "96", "accept_standing"),  # exceeds standing
+    ("100", "80", None, "100", "accept"),  # meets listed price
+    ("1000", "800", "900", "900", "accept_standing"),  # meets standing
+    ("30", "30", None, "30", "accept"),  # public == private: offer meets listed
+    ("30.01", "30.00", None, "30.01", "accept"),  # meets listed (one sen above)
+]
+
+
+@pytest.mark.parametrize("public,private_min,standing,offer,expect", SCENARIOS)
+def test_negotiation_decision_matrix(public, private_min, standing, offer, expect):
+    """BUG-029: the authoritative decision matrix over prices, floors and
+    standing offers — every acceptance is authorized, never below floor."""
+    from unittest.mock import patch
+
+    import domains.negotiation.tools.negotiation as neg
+
+    item = {
+        "id": "x",
+        "price": float(public),
+        "min_price": float(private_min),
+        "status": "available",
+        "deleted_at": None,
+    }
+    with (
+        patch.object(neg.CatalogService, "get_item_with_floor_price", return_value=item),
+        patch.object(neg.CatalogService, "price_limits", return_value=(neg.Decimal(public), neg.Decimal(private_min))),
+        patch.object(neg.context, "get_item_id", return_value="x"),
+        patch.object(neg.context, "get_user_id", return_value="b"),
+        patch.object(
+            neg.BillingService, "get_active_negotiated_price", return_value=float(standing) if standing else None
+        ),
+        patch.object(neg, "latest_buyer_text", return_value=f"how about {offer}"),
+        patch.object(neg, "buyer_offer", return_value=neg.Decimal(offer)),
+    ):
+        inner = neg.evaluate_offer.func
+        result = inner("x", float(offer), 0, 0, messages=[{"role": "user", "content": f"how about {offer}"}])
+
+    floor = neg.Decimal(private_min)
+    offer_d = neg.Decimal(offer)
+    if expect == "accept":
+        assert result.startswith("ACCEPT"), result
+        assert offer_d >= floor  # never accept below floor
+    elif expect == "accept_standing":
+        assert result.startswith("ACCEPT"), result
+        assert offer_d >= floor
+    else:
+        assert not result.startswith("ACCEPT"), result
+        assert "REJECT_FLOOR" in result or "COUNTER" in result or "HOLD" in result
+
+
+def test_no_counter_above_standing_or_listed():
+    """The tool never counters above the anchor — the price only moves down."""
+    from unittest.mock import patch
+
+    import domains.negotiation.tools.negotiation as neg
+
+    combos = itertools.product(
+        ("10", "25", "50", "200"),  # public
+        ("8", "20", "45", "199"),  # private
+        ("15", "30", "60"),  # buyer offers
+    )
+    for public, private_min, offer in combos:
+        if neg.Decimal(private_min) > neg.Decimal(public):
+            continue
+        item = {
+            "id": "x",
+            "price": float(public),
+            "min_price": float(private_min),
+            "status": "available",
+            "deleted_at": None,
+        }
+        with (
+            patch.object(neg.CatalogService, "get_item_with_floor_price", return_value=item),
+            patch.object(
+                neg.CatalogService, "price_limits", return_value=(neg.Decimal(public), neg.Decimal(private_min))
+            ),
+            patch.object(neg.context, "get_item_id", return_value="x"),
+            patch.object(neg.context, "get_user_id", return_value="b"),
+            patch.object(neg.BillingService, "get_active_negotiated_price", return_value=None),
+            patch.object(neg, "latest_buyer_text", return_value=f"how about {offer}"),
+            patch.object(neg, "buyer_offer", return_value=neg.Decimal(offer)),
+        ):
+            inner = neg.evaluate_offer.func
+            result = inner("x", float(offer), 0, 0, messages=[])
+        if result.startswith("COUNTER"):
+            counter = neg.Decimal(result.split("Counter with RM")[1].split(" ")[0].replace(",", ""))
+            floor = neg.Decimal(private_min)
+            assert counter <= neg.Decimal(public), result
+            assert counter >= floor, result  # never counters below the floor
+
+
+def test_bug025_buyer_above_standing_is_accepted_not_countered():
+    """The exact live failure: standing RM31.00, buyer offers RM31.50 — the
+    backend must ACCEPT (at the buyer's offer, capped at listed), never
+    counter RM31.50 after rejecting RM31.50."""
+    from unittest.mock import patch
+
+    import domains.negotiation.tools.negotiation as neg
+
+    item = {"id": "x", "price": 42, "min_price": 30, "status": "available", "deleted_at": None}
+    with (
+        patch.object(neg.CatalogService, "get_item_with_floor_price", return_value=item),
+        patch.object(neg.CatalogService, "price_limits", return_value=(neg.Decimal("42"), neg.Decimal("30"))),
+        patch.object(neg.context, "get_item_id", return_value="x"),
+        patch.object(neg.context, "get_user_id", return_value="buyer-1"),
+        patch.object(neg.BillingService, "get_active_negotiated_price", return_value=31.0),
+        patch.object(neg, "latest_buyer_text", return_value="how about 31.5"),
+        patch.object(neg, "buyer_offer", return_value=neg.Decimal("31.5")),
+    ):
+        result = neg.evaluate_offer.func("x", 31.5, 0, 0, messages=[{"role": "user", "content": "how about 31.5"}])
+    assert result.startswith("ACCEPT"), result
+    # The authorized amount is the standing quote (price only moves down)
+    assert "RM31.00" in result

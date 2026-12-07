@@ -256,6 +256,30 @@ async def test_callback_exchanges_a_code_and_lands_in_the_spa(client, fake_auth)
     assert "access-1" not in session_cookie
 
 
+async def test_dev_callback_preserves_session_on_the_resolved_storefront_origin(client, fake_auth, monkeypatch):
+    frontend = "http://localhost:3001"
+    backend = "http://localhost:8000"
+    monkeypatch.setattr(auth_routes, "FRONTEND_URL", frontend)
+    fake_auth.auth.exchange_code_for_session.return_value = SimpleNamespace(session=make_session("user-9"))
+    fake_auth.auth.get_user.return_value = SimpleNamespace(user=make_session("user-9").user)
+
+    listing_path = "/items/test-item"
+    await client.get(f"{backend}/auth/oauth/start", params={"next": listing_path}, follow_redirects=False)
+    callback = await client.get(f"{backend}/auth/callback?code=good-code", follow_redirects=False)
+    assert callback.headers["location"] == f"{frontend}{listing_path}"
+
+    session = await client.get(f"{backend}/auth/session", headers={"Origin": frontend})
+    assert session.json()["user"]["id"] == "user-9"
+    assert session.headers["access-control-allow-origin"] == frontend
+    assert (await client.get("http://127.0.0.1:8000/auth/session")).status_code == 401
+
+    missing_csrf = await client.post(f"{backend}/auth/logout", headers={"Origin": frontend})
+    assert missing_csrf.status_code == 403
+    csrf = client.cookies.get("nl_csrf")
+    logout = await client.post(f"{backend}/auth/logout", headers={"Origin": frontend, "X-CSRF-Token": csrf})
+    assert logout.status_code == 200
+
+
 async def test_callback_verifies_an_email_token_hash(client, fake_auth):
     fake_auth.auth.verify_otp.return_value = SimpleNamespace(session=make_session("user-3"))
 

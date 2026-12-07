@@ -26,7 +26,7 @@ def create_checkout_session(
     Returns:
         Checkout URL to redirect customer to
     """
-    metadata = {"item_id": item_id, "item_name": item_name}
+    metadata = {"item_id": item_id, "item_name": item_name, "authorized_amount_sen": str(price_cents)}
     if user_id:
         metadata["user_id"] = user_id
 

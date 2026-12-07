@@ -139,19 +139,119 @@ async def test_accepts_valid_secret_and_processes_before_response(
 # ---------------------------------------------------------------------------
 
 
-async def test_start_offers_registration_consent(client, mock_send, mock_seller_service, mock_catalog_service):
-    # SPEC-082 changed behaviour: /start no longer upserts immediately; the
-    # seller must consent first (FR-01). Persistence is covered by
-    # test_telegram_listing_agent.py registration tests.
+async def test_start_offers_language_selection_before_registration(
+    client, mock_send, mock_seller_service, mock_catalog_service
+):
+    mock_seller_service.get_telegram_seller.return_value = None
     await _start(client, 1, chat_id=888)
     mock_seller_service.upsert_telegram_seller.assert_not_called()
-    texts = " ".join(str(c.args) for c in mock_send.await_args_list)
-    assert "register" in texts.lower()
+    assert "Please select your preferred language" in mock_send.await_args.args[1]
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        None,
+        "unknown",
+        "language",
+        "lang_select",
+        "consent",
+        "contact",
+        "persist_seller",
+        "phone",
+        "email",
+        "menu",
+        "done",
+        "photos",
+        "review",
+        "min_price",
+        "publish_confirm",
+        "published",
+        "mgmt_edit_pick",
+        "mgmt_edit_field",
+        "mgmt_edit_value",
+        "mgmt_edit_confirm",
+        "mgmt_delete_pick",
+        "mgmt_delete_confirm",
+        "mgmt_ship_pick",
+        "mgmt_ship_details",
+        "mgmt_ship_confirm",
+    ],
+)
+async def test_start_replaces_stale_state_for_missing_seller(
+    client, mock_send, mock_seller_service, mock_catalog_service, step
+):
+    key = "tg:state:900"
+    mock_seller_service.get_telegram_seller.return_value = None
+    cache.redis_client.setex(
+        key,
+        1800,
+        json.dumps(
+            {
+                "step": step,
+                "telegram_id": 900,
+                "language": "zh",
+                "draft": {"name": "Old draft"},
+                "step_before_lang": "min_price",
+                "phone": "stale",
+            }
+        ),
+    )
+
+    assert (await _start(client, 1, chat_id=900)).status_code == 200
+
+    mock_send.assert_awaited_once()
+    buttons = mock_send.await_args.kwargs["reply_markup"]["inline_keyboard"][0]
+    assert [button["callback_data"] for button in buttons] == ["lang:en", "lang:zh", "lang:ms"]
+    assert json.loads(cache.redis_client.get(key)) == {
+        "step": "language",
+        "telegram_id": 900,
+        "username": None,
+        "name": None,
+        "phone": None,
+        "language": None,
+    }
+    mock_catalog_service.list_items_by_seller.assert_not_called()
+    mock_seller_service.upsert_telegram_seller.assert_not_called()
+
+
+@pytest.mark.parametrize("step", ["consent", "contact", "phone", "email", "review"])
+async def test_registered_seller_start_uses_saved_language(
+    client, mock_send, mock_seller_service, mock_catalog_service, step
+):
+    key = "tg:state:900"
+    mock_seller_service.get_telegram_seller.return_value = {
+        "telegram_id": 900,
+        "preferred_language": "ms",
+        "created_at": "2026-12-02T00:00:00Z",
+        "updated_at": "2026-12-02T01:00:00Z",
+    }
+    cache.redis_client.setex(
+        key, 1800, json.dumps({"step": step, "telegram_id": 900, "language": "zh", "draft": {"name": "Draft"}})
+    )
+
+    assert (await _start(client, 1, chat_id=900)).status_code == 200
+
+    mock_send.assert_awaited_once()
+    assert mock_send.await_args.kwargs["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "menu:create"
+    state = json.loads(cache.redis_client.get(key))
+    assert state["language"] == "ms"
+    assert state["step"] == ("review" if step == "review" else "menu")
+    if step == "review":
+        assert state["draft"] == {"name": "Draft"}
+    mock_seller_service.upsert_telegram_seller.assert_not_called()
+    mock_seller_service.set_seller_language.assert_not_called()
 
 
 async def test_repeated_start_idempotent_resume_incomplete_onboarding(
     client, mock_send, mock_seller_service, mock_catalog_service
 ):
+    mock_seller_service.get_telegram_seller.return_value = {
+        "telegram_id": 900,
+        "preferred_language": "en",
+        "created_at": "2026-12-02T00:00:00Z",
+        "updated_at": "2026-12-02T00:00:00Z",
+    }
     await _start(client, 1, chat_id=900)
     # Seller skipped nothing but has not answered the phone prompt yet:
     # state marks the phone step. A second /start resumes, not restarts.
@@ -479,7 +579,9 @@ async def test_processing_claim_never_flips_to_done_on_failure(
 # ---------------------------------------------------------------------------
 
 
-async def test_ttl_expiry_resumes_incomplete_seller(client, mock_send, mock_seller_service, mock_catalog_service):
+async def test_ttl_expiry_prompts_existing_seller_for_missing_language(
+    client, mock_send, mock_seller_service, mock_catalog_service
+):
     await _start(client, 1, chat_id=960)
     cache.redis_client.delete("tg:state:960")  # simulate expiry
     mock_seller_service.get_telegram_seller.return_value = {
@@ -492,7 +594,7 @@ async def test_ttl_expiry_resumes_incomplete_seller(client, mock_send, mock_sell
     mock_send.reset_mock()
     await _start(client, 2, chat_id=960)
     texts = " ".join(str(c.args) for c in mock_send.await_args_list)
-    assert "register" in texts.lower()  # resumes with consent (no consent given before expiry)
+    assert "Please select your preferred language" in texts
     mock_seller_service.upsert_telegram_seller.assert_not_called()
 
 

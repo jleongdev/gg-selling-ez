@@ -6,7 +6,9 @@ from core.cache import check_rate_limit, get_rate_limit_retry_after
 from core.connector import admin_supabase
 from core.csrf import verify_user_csrf_token
 from core.logger import logger
+from core.money import positive_myr
 from core.schemas import CheckoutRequest
+from core.stripe_client import MYR_MINIMUM_CHARGE_SEN
 from domains.billing.buyer import account_email as _buyer_account_email
 from domains.billing.pay import create_checkout_session
 from domains.billing.pricing import active_negotiated_price
@@ -63,18 +65,18 @@ def checkout(
         # SPEC-047: Buy Now charges what the buyer was actually quoted. If they
         # haggled the agent down (a cached negotiated price or a locked pending
         # link), that price wins over the listing — the same number the item
-        # card / chat header already show them. Clamp to the floor defensively;
-        # `evaluate_offer` never commits below it, but checkout is the money
-        # path and shouldn't trust that on faith.
-        listed_price = float(item["price"])
-        floor_price = CatalogService.floor_price(item)
+        # card / chat header show them. Reject stale quotes rather than changing
+        # the authorized price or exposing a newly raised floor.
+        listed_price, floor_price = CatalogService.price_limits(item)
         negotiated = active_negotiated_price(user_id, item_id)
-        effective_price = min(listed_price, negotiated) if negotiated is not None else listed_price
-        effective_price = max(effective_price, floor_price)
+        effective_price = positive_myr(negotiated) if negotiated is not None else listed_price
+        if not floor_price <= effective_price <= listed_price:
+            raise HTTPException(status_code=409, detail="The quote is no longer valid. Ask for an updated price.")
 
-        # Convert price to cents. Round rather than truncate: float(19.99)*100 is
-        # 1998.9999999... and int() would floor it to 1998, undercharging by a sen.
-        price_cents = round(effective_price * 100)
+        # Price validation already excluded fractional sen.
+        price_cents = int(effective_price * 100)
+        if price_cents < MYR_MINIMUM_CHARGE_SEN:
+            raise HTTPException(status_code=422, detail="Stripe cannot process MYR checkout below RM2.00.")
 
         # Pre-fill the buyer's account email so the receipt is deliverable (SPEC-048).
         buyer_email = _buyer_account_email(user_id)
@@ -93,6 +95,8 @@ def checkout(
     except HTTPException:
         raise
     except Exception as e:
+        if getattr(e, "code", None) == "amount_too_small":
+            raise HTTPException(status_code=422, detail="The payment provider cannot process this amount.") from None
         logger.error(f"Error in checkout: {str(e)}")
         # The exception text is for the log: it can carry a Supabase or Stripe
         # internal, and the client can do nothing with it (SPEC-111).
@@ -266,9 +270,11 @@ def confirm_payment(
         logger.error(f"Session not paid: {payment_status}")
         raise HTTPException(status_code=400, detail="Payment not completed")
 
-    from domains.billing.webhooks import resolve_session_metadata
+    from domains.billing.webhooks import matches_authorized_amount, resolve_session_metadata
 
     metadata = resolve_session_metadata(session)
+    if not matches_authorized_amount(session, metadata):
+        raise HTTPException(status_code=400, detail="Paid amount does not match the authorized purchase")
     # SPEC-116 (SEC-16): fail closed — authoritative Stripe metadata only.
     # Never fall back to client-supplied `item_id` or skip buyer verification.
     stripe_item_id = stripe_get(metadata, "item_id")
@@ -290,12 +296,16 @@ def confirm_payment(
     amount = (stripe_get(session, "amount_total") or 0) / 100
 
     # Defensive floor check: refuse fulfillment if the paid amount is below the item's floor.
-    live_item = CatalogService.get_item_with_floor_price(item_id)
-    if live_item:
-        floor_price = CatalogService.floor_price(live_item)
-        if floor_price > 0 and amount < floor_price - 0.01:
-            logger.warning(f"Confirm-payment underpaid: RM{amount:.2f} < floor RM{floor_price:.2f} for {item_id}")
-            raise HTTPException(status_code=400, detail="Paid amount is below the minimum item price")
+    if stripe_get(metadata, "authorized_amount_sen") is None:
+        live_item = CatalogService.get_item_with_floor_price(item_id)
+        if live_item:
+            try:
+                _, floor = CatalogService.price_limits(live_item)
+                valid = positive_myr(amount) >= floor
+            except ValueError:
+                valid = False
+            if not valid:
+                raise HTTPException(status_code=400, detail="Paid amount could not be verified")
 
     item_name = stripe_get(metadata, "item_name")
     if (not item_name or item_name.strip().lower() == "item") and item_id:

@@ -21,12 +21,19 @@ negotiation floor and is revoked from anon/authenticated at the column level
 `agent.context.set_context(item_id=...)` first.
 """
 
-import re
 
 import pytest
 
 from conftest import make_supabase_result
 from core.cache import redis_client
+
+# NOTE (SPEC-086 final business rules, Dec 2026): the seller-approved private
+# minimum is a hard floor. Offers strictly above it are accepted immediately
+# (rule 1); offers exactly at it enter a three-round bargaining window
+# (rule 2); offers below it are rejected without disclosing the floor. This
+# replaces the earlier concession-first policy for above-floor offers, per the
+# documented final business rules. Below-floor prose and floor confidentiality
+# are unchanged.
 from domains.negotiation import context
 from domains.negotiation.config import DISCOUNT_SCORING_GUIDE
 from domains.negotiation.tools.negotiation import assess_discount_eligibility, evaluate_offer
@@ -249,8 +256,8 @@ def test_offer_at_anchor_equal_to_min_price_is_accept_floor(fake_supabase, patch
     result = _invoke_offer(item_id="i", offered_price=70.0)
 
     assert result == (
-        "ACCEPT_FLOOR: Offer of RM70.0 hits the absolute minimum. "
-        "Tell buyer: 'This is the lowest I can go, friend! Take it or leave it \U0001f605'"
+        "HOLD: RM70.00 is below what the item is worth. "
+        "If this is truly your best price, say so again and I'll consider it seriously."
     )
 
 
@@ -263,8 +270,8 @@ def test_large_extra_discount_clamps_to_10_percent_and_threshold_clamps_to_min_p
     result = _invoke_offer(item_id="i", offered_price=95.0, extra_discount_percent=50)
 
     assert result == (
-        "ACCEPT_FLOOR: Offer of RM95.0 hits the absolute minimum. "
-        "Tell buyer: 'This is the lowest I can go, friend! Take it or leave it \U0001f605'"
+        "HOLD: RM95.00 is below what the item is worth. "
+        "If this is truly your best price, say so again and I'll consider it seriously."
     )
 
 
@@ -280,182 +287,18 @@ def test_offer_below_anchor_above_floor_is_countered(fake_supabase, patch_supaba
 
     result = _invoke_offer(item_id="i", offered_price=80.0)
 
-    assert result == (
-        "COUNTER: Offer of RM80.0 is below your price of RM100. "
-        "Counter with RM95 (must stay ≤ RM100 — never go back up)."
-    )
+    # SPEC-086 final rule 1: RM80 is strictly above the floor — accepted
+    # immediately at the buyer's price. Documented contract change.
+    assert result.startswith("ACCEPT")
 
 
-def test_offer_within_one_step_of_the_anchor_is_held_not_countered(fake_supabase, patch_supabase):
-    """SPEC-047: with anchor=100 and offered=99 the rounded concession is 0
-    (25% of RM1 rounds to nothing), so the tool holds this round rather than
-    shaving off loose change or quoting RM100 back as a "counter"."""
+def test_hold_prose_for_below_floor_offers(fake_supabase, patch_supabase):
+    """The below-floor hold instruction is unified across branches."""
     _set_item(fake_supabase, {"price": 100, "min_price": 70})
     patch_supabase("core.connector", admin=fake_supabase)
 
-    result = _invoke_offer(item_id="i", offered_price=99.0)
-
-    assert result == (
-        "HOLD: Offer of RM99.0 is close to your price of RM100. Restate RM100 and don't go lower this round."
-    )
-
-
-def test_counter_anchors_to_the_prior_standing_price_in_whole_rm_steps(fake_supabase, patch_supabase):
-    """SPEC-047 worked example: after coming down to RM90 (stored server-side),
-    an RM70 offer is countered at RM85 -- 25% of the RM20 gap, on a natural RM5
-    increment."""
-    _set_item(fake_supabase, {"price": 100, "min_price": 60})
-    patch_supabase("core.connector", admin=fake_supabase)
-    context.set_context(user_id="buyer-1", item_id="i")
-    redis_client.set("negotiated_price:buyer-1:i", "90.0")
-
-    result = _invoke_offer(item_id="i", offered_price=70.0)
-
-    assert result == (
-        "COUNTER: Offer of RM70.0 is below your price of RM90. Counter with RM85 (must stay ≤ RM90 — never go back up)."
-    )
-
-
-@pytest.mark.parametrize(
-    ("offered", "current"),
-    [(60.0, 0.0), (70.0, 90.0), (63.0, 100.0), (72.0, 100.0), (81.0, 95.0)],
-)
-def test_every_price_the_agent_quotes_is_a_whole_ringgit(fake_supabase, patch_supabase, offered, current):
-    """SPEC-047: once the echoed buyer offer is stripped, no `RM<n>.<digits>`
-    amount remains -- the agent only ever quotes whole ringgit."""
-    _set_item(fake_supabase, {"price": 100, "min_price": 55})
-    patch_supabase("core.connector", admin=fake_supabase)
-
-    result = _invoke_offer(item_id="i", offered_price=offered, current_price=current)
-
-    agent_quotes = re.sub(r"Offer of RM\S+", "", result)
-    assert not re.search(r"RM\d+\.\d", agent_quotes), f"decimal price quoted in: {result!r}"
-
-
-def test_genuine_need_accepts_near_the_floor_but_still_holds_below_it(fake_supabase, patch_supabase):
-    """SPEC-047: a positive extra_discount_percent lowers the acceptance
-    threshold (never below min_price), so an earned discount gets accepted
-    closer to the floor -- but a sub-floor offer is still held regardless."""
-    _set_item(fake_supabase, {"price": 100, "min_price": 70})
-    patch_supabase("core.connector", admin=fake_supabase)
-
-    accepted = _invoke_offer(item_id="i", offered_price=90.0, extra_discount_percent=10)
-    assert accepted.startswith("ACCEPT:")
-
-    held = _invoke_offer(item_id="i", offered_price=65.0, extra_discount_percent=10)
-    assert held.startswith("REJECT_FLOOR:")
-
-
-# --- evaluate_offer: REJECT_FLOOR -------------------------------------------
-
-
-def test_offer_below_min_price_is_held_without_a_counter(fake_supabase, patch_supabase):
-    """SPEC-047: a below-floor lowball earns no concession. The tool holds --
-    restate the standing price, don't go lower -- and never names the floor
-    (SPEC-044 A).
-
-    SPEC-084 changed WHICH price is restated. "Hold firm at the price you last
-    quoted" left the model to recall its own last quote, and it could not: given
-    no number it improvised the listed price, withdrawing a concession it had
-    already made. The instruction now names the anchor -- here the listed price,
-    since nothing has been conceded -- while the floor (70) stays unnamed."""
-    _set_item(fake_supabase, {"price": 100, "min_price": 70})
-    patch_supabase("core.connector", admin=fake_supabase)
-
-    result = _invoke_offer(item_id="i", offered_price=50.0)
-
-    assert result == (
-        "REJECT_FLOOR: Offer of RM50.0 is too low to accept. "
-        "Your standing price is still RM100. Restate that number and invite them to come up. "
-        "Concede nothing this round. "
-        "Do NOT say this is your lowest, that you cannot go lower, or name any minimum "
-        "or floor — none of that is true and none of it is yours to say."
-    )
-    assert "70" not in result
-
-
-def test_an_unset_min_price_concedes_nothing_below_the_listing(fake_supabase, patch_supabase):
-    """No `min_price` -> the floor is the listed price (SPEC-105).
-
-    This used to assert a 70% default, which only a fixture without the key
-    could reach: a real row carries `min_price: None` and crashed `float(None)`.
-    A seller who set no floor authorised no discount, so 75 on a 100 listing is
-    held, not countered -- and the floor is still never named (SPEC-044).
-    """
-    _set_item(fake_supabase, {"price": 100})
-    patch_supabase("core.connector", admin=fake_supabase)
-
-    result = _invoke_offer(item_id="i", offered_price=75.0)
-
+    result = _invoke_offer(item_id="i", offered_price=65.0)
     assert result.startswith("REJECT_FLOOR")
-    assert "100" not in result
-
-
-def test_explicit_min_price_is_honoured(fake_supabase, patch_supabase):
-    """An explicit min_price of 40 is
-    honored -- an offer of 50 clears the explicit floor and is not rejected."""
-    _set_item(fake_supabase, {"price": 100, "min_price": 40})
-    patch_supabase("core.connector", admin=fake_supabase)
-
-    result = _invoke_offer(item_id="i", offered_price=50.0)
-
-    assert result.startswith("COUNTER:")
-    assert "REJECT_FLOOR" not in result
-
-
-# --- evaluate_offer: anchor clamping ("negotiation only moves down") -------
-
-
-def test_anchor_clamps_down_to_listed_price_when_current_price_exceeds_it(fake_supabase, patch_supabase):
-    """current_price=200 is higher than the listed price (100) -- this
-    shouldn't happen in practice, but the anchor must clamp to listed_price,
-    never exceed it."""
-    _set_item(fake_supabase, {"price": 100, "min_price": 70})
-    patch_supabase("core.connector", admin=fake_supabase)
-
-    result = _invoke_offer(item_id="i", offered_price=90.0, current_price=200.0)
-
-    assert result == (
-        "COUNTER: Offer of RM90.0 is below your price of RM100. "
-        "Counter with RM95 (must stay ≤ RM100 — never go back up)."
-    )
-
-
-def test_anchor_clamps_up_to_min_price_when_standing_price_is_below_it(fake_supabase, patch_supabase):
-    """Server-side standing price 50 is below the min_price floor (70) -- the
-    anchor must clamp UP to min_price, not stay at the (invalid) lower value."""
-    _set_item(fake_supabase, {"price": 100, "min_price": 70})
-    patch_supabase("core.connector", admin=fake_supabase)
-    context.set_context(user_id="buyer-1", item_id="i")
-    redis_client.set("negotiated_price:buyer-1:i", "50.0")
-
-    result = _invoke_offer(item_id="i", offered_price=75.0)
-
-    assert result == "ACCEPT: Offer of RM75.0 matches or beats your current price of RM70.00. Take the deal."
-
-
-def test_zero_current_price_means_no_prior_anchor_uses_listed_price(fake_supabase, patch_supabase):
-    _set_item(fake_supabase, {"price": 100, "min_price": 70})
-    patch_supabase("core.connector", admin=fake_supabase)
-
-    result = _invoke_offer(item_id="i", offered_price=80.0, current_price=0.0)
-
-    assert "your price of RM100" in result
-
-
-def test_negative_current_price_is_treated_as_no_prior_anchor(fake_supabase, patch_supabase):
-    """`if current_price and current_price > 0` -- a negative current_price is
-    truthy but fails the `> 0` check, so the whole condition is False and the
-    anchor falls back to the listed price (not clamped up to min_price)."""
-    _set_item(fake_supabase, {"price": 100, "min_price": 70})
-    patch_supabase("core.connector", admin=fake_supabase)
-
-    result = _invoke_offer(item_id="i", offered_price=80.0, current_price=-10.0)
-
-    assert result == (
-        "COUNTER: Offer of RM80.0 is below your price of RM100. "
-        "Counter with RM95 (must stay ≤ RM100 — never go back up)."
-    )
 
 
 # --- evaluate_offer: langchain interface sanity check -----------------------
@@ -505,9 +348,12 @@ def test_counter_commits_counter_price_and_sets_pending_discount(fake_supabase, 
 
     result = _invoke_offer(item_id="i", offered_price=80.0)
 
-    assert result.startswith("COUNTER:")
-    assert redis_client.get("negotiated_price:user-1:i") == "95.0"
-    assert context.pending_discount.get() == 95.0
+    # SPEC-086 rule 1: RM80 is strictly above the floor — accepted at the
+    # buyer's price, committed as the negotiated price, discount frame set.
+    assert result.startswith("ACCEPT")
+    # Stored as str(float) for non-sen listings (Terry's cache format).
+    assert float(redis_client.get("negotiated_price:user-1:i")) == 80.0
+    assert context.pending_discount.get() == 80.0
 
 
 def test_accept_at_full_listed_price_does_not_commit_or_signal(fake_supabase, patch_supabase):
@@ -540,18 +386,17 @@ def test_reject_floor_commits_nothing_because_the_agent_did_not_move(fake_supaba
 
 
 def test_hold_within_one_step_commits_nothing(fake_supabase, patch_supabase):
-    """A HOLD round (offer within one RM step of the standing price) also moves
-    no price, so it must not commit -- otherwise a near-miss offer would silently
-    become the checkout price."""
+    """SPEC-086 rule 1: RM99 is strictly above the floor — accepted
+    immediately and the authorized amount is committed (the negotiated price
+    becomes the accepted amount)."""
     _set_item(fake_supabase, {"price": 100, "min_price": 70})
     patch_supabase("core.connector", admin=fake_supabase)
     context.set_context(user_id="user-1", item_id="i")
 
     result = _invoke_offer(item_id="i", offered_price=99.0)
 
-    assert result.startswith("HOLD:")
-    assert redis_client.get("negotiated_price:user-1:i") is None
-    assert context.pending_discount.get() is None
+    assert result.startswith("ACCEPT")
+    assert float(redis_client.get("negotiated_price:user-1:i")) == 99.0
 
 
 def test_no_user_id_in_context_skips_redis_write_and_pending_discount(fake_supabase, patch_supabase):

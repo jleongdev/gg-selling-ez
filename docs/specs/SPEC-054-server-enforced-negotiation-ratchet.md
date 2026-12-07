@@ -91,6 +91,25 @@ buyer+item, because every value that lowers it is one the server itself committe
 - [x] **S9:** with the anchor clamped onto `min_price`, REJECT_FLOOR still quotes no number
       (`test_a_standing_price_at_the_floor_quotes_no_number_at_all` keeps passing).
 
+# Low-price offers
+
+- Use one-sen increments when the asking price is at most twice the normal counter increment.
+- Preserve the existing concession ratio and standing-price ratchet.
+- Accept a valid offer within one sen of the standing price for these listings.
+- Validate every tool price in MYR to one sen before comparison or checkout.
+- Check the latest buyer message before recording an offer or creating an AI payment link.
+- Keep floor comparisons private. Use the listing price when the seller sets no minimum.
+- Refuse checkout when a cached quote falls outside the current authorized range.
+- Reject MYR checkout below Stripe's published RM2.00 minimum for MYR settlement.
+- Keep the agreed price unchanged when Stripe rejects the charge.
+
+# Final offers
+
+- Preserve normal counteroffers at the start of a negotiation.
+- After a prior concession, accept a clear final offer when rounding prevents a further counter.
+- Accept a final offer only when it meets the current seller-approved floor.
+- Ask for checkout confirmation without identifying the private floor.
+
 # Implementation Files
 
 - `backend/agent/tools/negotiation.py`

@@ -1,16 +1,24 @@
 import re
+from typing import Annotated
 
 from langchain_core.tools import tool
+from langgraph.prebuilt import InjectedState
 
 from core import connector, env, stripe_client
 from core.logger import logger
+from core.money import positive_myr
 from domains.billing import BillingService
 from domains.catalog import CatalogService
 from domains.negotiation import context
+from domains.negotiation.offer_text import buyer_confirms, latest_buyer_text
 
 
 @tool
-def create_checkout_link(item_id: str, agreed_price: float) -> str:
+def create_checkout_link(
+    item_id: str,
+    agreed_price: float,
+    messages: Annotated[list | None, InjectedState("messages")] = None,
+) -> str:
     """
     Create a Stripe checkout link for the agreed sale.
     Only use this when both parties have agreed on a final price.
@@ -34,6 +42,16 @@ def create_checkout_link(item_id: str, agreed_price: float) -> str:
 
     if not user_id:
         return "ERROR: Cannot create checkout - user not identified. Please ensure you're logged in."
+    try:
+        agreed = positive_myr(agreed_price)
+    except ValueError:
+        return "ERROR: Price must be a positive number."
+    if messages is not None:
+        if not context_item_id:
+            return "ERROR: Select the item before creating checkout."
+        item_id = context_item_id
+        if not buyer_confirms(latest_buyer_text(messages), agreed):
+            return "CONFIRMATION REQUIRED: Ask the buyer to explicitly confirm the authorized price before checkout."
 
     # Recover from placeholder item IDs occasionally emitted by smaller models.
     if (not item_id or item_id in ["test-item-id", "item_id", "string"]) and context_item_id:
@@ -60,27 +78,24 @@ def create_checkout_link(item_id: str, agreed_price: float) -> str:
     item_name = item.get("name", "Item")
 
     # Cheap early guard; the Stripe webhook enforces an atomic claim at payment time.
-    if item.get("status") != "available":
+    if item.get("deleted_at") or item.get("status") != "available":
         logger.info(f"create_checkout_link item unavailable item_id={item_id} status={item.get('status')}")
         return "Sorry, this item is no longer available - it may have just been sold. Let me know if you'd like to see something else!"
 
     # Server-side price validation: enforced in code regardless of model output.
-    min_price = CatalogService.floor_price(item)
-    asking_price = float(item.get("price", 0))
+    try:
+        asking_price, min_price = CatalogService.price_limits(item)
+    except ValueError:
+        return "ERROR: Cannot create checkout because the listing price could not be verified."
 
-    if agreed_price < min_price:
-        logger.warning(f"create_checkout_link rejected price={agreed_price} below floor={min_price} item_id={item_id}")
+    if agreed < min_price:
         return f"""🚫 PRICE VALIDATION FAILED
 
 The offered price of RM{agreed_price:.2f} is too low and cannot be accepted.
 
 Please continue negotiating with the seller for a fair price."""
 
-    if agreed_price <= 0:
-        logger.warning(f"create_checkout_link rejected non-positive price={agreed_price} item_id={item_id}")
-        return "ERROR: Price must be a positive number."
-
-    if agreed_price > asking_price * 10:
+    if agreed > asking_price:
         logger.warning(f"create_checkout_link rejected excessive price={agreed_price} item_id={item_id}")
         return f"ERROR: Price RM{agreed_price:.2f} seems unreasonably high. Please verify the correct price."
 
@@ -90,11 +105,14 @@ Please continue negotiating with the seller for a fair price."""
     except Exception as e:  # noqa: BLE001 — fall back to the listing, never skip the check
         logger.warning(f"create_checkout_link standing price lookup failed, holding to listed: {e}")
         standing_price = None
-    if standing_price is None:
-        standing_price = asking_price
-
-    # One-cent tolerance for float currency representation.
-    if agreed_price < standing_price - 0.01:
+    try:
+        standing = asking_price if standing_price is None else positive_myr(standing_price)
+    except ValueError:
+        return "PRICE NOT AUTHORISED: Ask the buyer to confirm a fresh quote."
+    allowed = {standing}
+    if messages is None or not buyer_confirms(latest_buyer_text(messages), standing):
+        allowed.add(asking_price)
+    if agreed not in allowed:
         logger.warning(
             f"create_checkout_link rejected unauthorised discount price={agreed_price} < standing={standing_price}"
         )
@@ -103,6 +121,10 @@ Please continue negotiating with the seller for a fair price."""
             "the buyer's offer and use the exact amount it returns. Do not invent a discount, "
             "and do not tell the buyer any number that did not come from that tool."
         )
+
+    price_sen = int(agreed * 100)
+    if price_sen < stripe_client.MYR_MINIMUM_CHARGE_SEN:
+        return "Stripe cannot process MYR checkout below RM2.00. The agreed amount has not changed."
 
     try:
         client = stripe_client.get_stripe_client()
@@ -116,7 +138,7 @@ Please continue negotiating with the seller for a fair price."""
         price = client.v1.prices.create(
             params={
                 "product": product.id,
-                "unit_amount": round(agreed_price * 100),
+                "unit_amount": price_sen,
                 "currency": "myr",
             }
         )
@@ -127,6 +149,7 @@ Please continue negotiating with the seller for a fair price."""
                     "item_id": item_id,
                     "user_id": user_id,
                     "item_name": item_name,
+                    "authorized_amount_sen": str(price_sen),
                 },
                 "after_completion": {
                     "type": "redirect",
@@ -157,7 +180,9 @@ Please continue negotiating with the seller for a fair price."""
 
     except Exception as e:
         logger.error(f"create_checkout_link failed item_id={item_id} user_id={user_id}: {e}")
-        return f"Error creating payment link: {str(e)}"
+        if getattr(e, "code", None) == "amount_too_small":
+            return "The payment provider cannot process this amount. No payment link was issued."
+        return "Error creating payment link. Please try again."
 
 
 @tool

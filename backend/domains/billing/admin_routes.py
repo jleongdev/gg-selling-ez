@@ -25,9 +25,7 @@ def _notify_buyer_of_delivery(order: dict) -> dict:
     try:
         from core.email_service import send_shipment_notice
 
-        result["email"] = bool(
-            send_shipment_notice(account_email(buyer_id), shipment_summary(order), delivered=True)
-        )
+        result["email"] = bool(send_shipment_notice(account_email(buyer_id), shipment_summary(order), delivered=True))
     except Exception as e:
         logger.warning(f"Failed to send delivery email for order {order.get('id')}: {e}")
 

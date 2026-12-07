@@ -79,6 +79,10 @@ confidentiality, publication idempotency (PK + claim marker).
 - [ ] Returning sellers with a saved preference resume in it without a
       prompt; returning sellers without one are prompted without
       re-registration.
+- [ ] If the seller record is absent, `/start` replaces cached workflow state.
+      The bot shows the language picker.
+- [ ] If the seller record exists, `/start` uses the saved language.
+      A returning seller can choose a missing preference without registering again.
 - [ ] The preference survives Redis conversation-state expiry (stored in
       the database, re-read on `/start`).
 - [ ] Registration consent, prompts, menus, photo instructions, progress,
@@ -152,13 +156,37 @@ before; (L) items await live verification.
 - [x] (A) BUG-008: unverifiable marketing claims (BPA-free, leak-proof,
       24-hour, warranty, factory-sealed…) are stripped from AI descriptions
       unless the seller stated them.
-- [ ] (L) BUG-009: an album of up to 4 photos is fully buffered. Root cause
-      confirmed: the album leader auto-started analysis after a fixed 2s
-      sleep, racing concurrent serverless webhooks (prod latency > window)
-      and publishing incomplete albums. Fixed: every album update merges the
-      Redis list idempotently; analysis starts ONLY from the explicit
-      Analyse button; the settle sleep is removed (no untracked background
-      wait). Live: 4-photo album from an iPhone.
+- [ ] (L) BUG-009: keep every photo in an album of up to four.
+      The album leader starts analysis once.
+      Merge late album photos into the draft and retain them for publication.
+      Verify this flow with a four-photo album on a live bot.
+
+# Conversational Assistant Round 2 (BUG-010..019, Dec 7)
+
+- [x] (A) BUG-010: all seller-facing messages, errors and confirmations are
+      served from the localization dictionaries in en/zh/ms; the ship-flow
+      messages are localized too.
+- [x] (A) BUG-002/003: seller facts (condition, usage duration, defects,
+      accessories) captured from captions and conversation, included in the
+      first draft, preserved across edits, and replaced (not accumulated)
+      when the seller corrects them.
+- [x] (A) BUG-005/007: questions are classified separately from edits and
+      answered directly with zero draft mutation; no regeneration on
+      questions.
+- [x] (A) BUG-013: the seller's message is never echoed; when the AI returns
+      the seller's own text or an empty answer, the localized clarification
+      prompt is sent instead.
+- [x] (A) BUG-016: edited descriptions preserve line breaks and bullet
+      formatting; Terry's header removal is retained.
+- [x] (A) BUG-017: draft cancellation is an explicit two-step destructive
+      action ("Discard Listing" → confirmation with Discard / Keep Editing);
+      registration and published listings are untouched.
+- [x] (A) BUG-019: the publication summary includes photos count, condition,
+      seller-confirmed details, valuation, public price and the private
+      minimum (labelled private); keyboard after the complete summary.
+- [x] (A) BUG-004: valuation display and reasoning distinguish live search
+      evidence from heuristic estimates and reference seller facts.
+- [ ] (L) All of the above across en/zh/ms live conversations.
 
 # Known Limitations
 
@@ -167,6 +195,26 @@ before; (L) items await live verification.
   the language prompt for sellers whose preference cannot be persisted.
 - AI drafting quality in zh/ms depends on ILMU endpoints (as before).
 - Button labels are localized but callback data is English and stable.
+
+# Integration audit
+
+- Localize registration, progress, review, and management replies in the selected language.
+- Preserve the language and draft data across workflow transitions.
+- Bind publication to the current draft, prices, and final review.
+- Keep each seller update isolated from concurrent updates in the same chat.
+
+# Live test corrections
+
+- Recognize an explicit selling price in a photo caption.
+- Ask the seller to confirm ambiguous caption prices.
+- Keep the market recommendation separate from the public price.
+- Use confirmed condition and usage in every listing language.
+- Accept edits during final review. Show a new preview and invalidate the previous publication button.
+- Keep English in the item columns. Keep Chinese and Bahasa Melayu in the storefront translations.
+
+- See SPEC-054 for buyer negotiation and checkout after Telegram publication.
+- BUG-027: Use the configured storefront host and port in Telegram publication links.
+- Send loopback listing URLs as plain text. Keep the public listing button for deployed storefronts.
 
 # Implementation Status
 

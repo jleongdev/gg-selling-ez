@@ -11,10 +11,12 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 from core.connector import admin_supabase, user_supabase
 from core.logger import logger
+from core.money import positive_myr
 from core.pagination import fetch_all
 from domains.catalog.items import (
     CONFIDENTIAL_ITEM_COLUMNS,
@@ -114,6 +116,16 @@ class CatalogService:
         if floor is None or float(floor) <= 0:
             return listed
         return min(float(floor), listed)
+
+    @staticmethod
+    def price_limits(item: dict) -> tuple[Decimal, Decimal]:
+        """Return the authoritative asking price and floor for a new deal."""
+        listed = positive_myr(item.get("price"))
+        raw_floor = item.get("min_price")
+        floor = listed if raw_floor is None else positive_myr(raw_floor)
+        if floor > listed:
+            raise ValueError("Listing prices are inconsistent")
+        return listed, floor
 
     @staticmethod
     def get_live_item_with_floor_price(item_id: str, supabase_client: Any = None) -> dict | None:

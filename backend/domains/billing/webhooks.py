@@ -25,6 +25,21 @@ def resolve_session_metadata(session) -> dict:
     return metadata
 
 
+def matches_authorized_amount(session, metadata) -> bool:
+    """Check amounts recorded by this server on new checkout sessions."""
+    authorized = stripe_get(metadata, "authorized_amount_sen")
+    if authorized is None:
+        return True  # Sessions issued before the server recorded the amount.
+    charged = stripe_get(session, "amount_total")
+    return (
+        type(charged) is int
+        and charged > 0
+        and str(charged) == str(authorized)
+        and stripe_get(session, "currency") == "myr"
+        and stripe_get(session, "payment_status") == "paid"
+    )
+
+
 def handle_checkout_completed(event) -> dict:
     """
     Called when a Stripe payment is successful.
@@ -38,6 +53,9 @@ def handle_checkout_completed(event) -> dict:
     """
     session = stripe_get(stripe_get(event, "data"), "object")
     metadata = resolve_session_metadata(session)
+    if not matches_authorized_amount(session, metadata):
+        logger.error("Stripe session does not match the authorized purchase")
+        return {"status": "error", "error": "amount_mismatch", "retry": False}
 
     item_id = stripe_get(metadata, "item_id")
     user_id = stripe_get(metadata, "user_id")

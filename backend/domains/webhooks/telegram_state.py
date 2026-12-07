@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
+from contextlib import asynccontextmanager
 from typing import Any
 
 from core.cache import redis_client
@@ -73,3 +75,25 @@ async def mark_update_done(update_id: int | str) -> None:
 async def release_update(update_id: int | str) -> None:
     """Release a processing claim so Telegram's retry is handled again."""
     await _call("delete", _seen_key(update_id))
+
+
+@asynccontextmanager
+async def conversation_turn(chat_id: int):
+    """Serialize state changes across workers while leaving album buffering concurrent."""
+    key = f"tg:turn:{chat_id}"
+    token = uuid.uuid4().hex
+    deadline = asyncio.get_running_loop().time() + 5
+    while not await _call("set", key, token, nx=True, ex=SEEN_PROCESSING_TTL_SECONDS):
+        if asyncio.get_running_loop().time() >= deadline:
+            raise TimeoutError("Telegram conversation is busy")
+        await asyncio.sleep(0.05)
+    try:
+        yield
+    finally:
+        await _call(
+            "eval",
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0",
+            1,
+            key,
+            token,
+        )

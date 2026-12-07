@@ -229,11 +229,10 @@ async def test_checkout_uses_the_listed_price_when_no_negotiation_exists(
     assert captured["price_cents"] == 100000
 
 
-async def test_checkout_clamps_a_below_floor_negotiated_price_up_to_the_floor(
+async def test_checkout_rejects_a_quote_below_the_current_floor(
     client, auth_user, patch_supabase, fake_supabase, monkeypatch
 ):
-    """`evaluate_offer` never commits below the floor, but checkout is the money
-    path — it clamps defensively rather than trusting that on faith."""
+    """A stale quote must not be charged or silently changed to the private floor."""
     auth_user("buyer-1")
     from core.cache import redis_client
 
@@ -242,8 +241,9 @@ async def test_checkout_clamps_a_below_floor_negotiated_price_up_to_the_floor(
     item_row = {"id": "item-1", "name": "Widget", "price": "1000.00", "min_price": "650.00", "status": "available"}
     resp, captured = await _run_checkout(client, monkeypatch, fake_supabase, patch_supabase, item_row)
 
-    assert resp.status_code == 200
-    assert captured["price_cents"] == 65000  # clamped to RM650, not RM500
+    assert resp.status_code == 409
+    assert "650" not in resp.text
+    assert "price_cents" not in captured
 
 
 async def test_checkout_passes_the_buyer_account_email_to_stripe(

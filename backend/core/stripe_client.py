@@ -9,6 +9,10 @@ if TYPE_CHECKING:
 
 _client: StripeClient | None = None
 
+# Stripe's published minimum for MYR settlement. Provider errors still apply
+# if the merchant's settlement currency or payment method has another limit.
+MYR_MINIMUM_CHARGE_SEN = 200
+
 
 def get_stripe_client() -> StripeClient:
     """Return the process-wide StripeClient, created lazily on first use."""

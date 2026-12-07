@@ -1,5 +1,6 @@
 """TDD regression tests for SPEC-116 (2026-11-20 White-Box Security Audit, SEC-16..SEC-25)."""
 
+
 import io
 import json
 import threading

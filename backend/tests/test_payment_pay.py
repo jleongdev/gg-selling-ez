@@ -26,7 +26,7 @@ def test_create_checkout_session_without_user_id_returns_url(fake_stripe):
     fake_stripe.v1.checkout.sessions.create.assert_called_once()
 
     params = fake_stripe.v1.checkout.sessions.create.call_args.kwargs["params"]
-    assert params["metadata"] == {"item_id": "item-1", "item_name": "Vintage Lamp"}
+    assert params["metadata"] == {"item_id": "item-1", "item_name": "Vintage Lamp", "authorized_amount_sen": "12345"}
     assert "user_id" not in params["metadata"]
     assert "customer_email" not in params
     assert "payment_method_types" not in params
@@ -47,7 +47,12 @@ def test_create_checkout_session_with_user_id_includes_metadata(fake_stripe):
     assert result == "https://checkout.stripe.com/pay/cs_test_with_user"
 
     params = fake_stripe.v1.checkout.sessions.create.call_args.kwargs["params"]
-    assert params["metadata"] == {"item_id": "item-2", "user_id": "user-42", "item_name": "Antique Chair"}
+    assert params["metadata"] == {
+        "item_id": "item-2",
+        "user_id": "user-42",
+        "item_name": "Antique Chair",
+        "authorized_amount_sen": "5000",
+    }
 
 
 def test_create_checkout_session_passes_customer_email_to_stripe(fake_stripe):
@@ -123,7 +128,7 @@ def test_create_checkout_session_user_id_none_omits_metadata_key(fake_stripe):
     )
 
     params = fake_stripe.v1.checkout.sessions.create.call_args.kwargs["params"]
-    assert params["metadata"] == {"item_id": "item-5", "item_name": "Sofa"}
+    assert params["metadata"] == {"item_id": "item-5", "item_name": "Sofa", "authorized_amount_sen": "15000"}
 
 
 def test_create_checkout_session_empty_string_user_id_omits_metadata_key(fake_stripe):
@@ -142,5 +147,5 @@ def test_create_checkout_session_empty_string_user_id_omits_metadata_key(fake_st
     )
 
     params = fake_stripe.v1.checkout.sessions.create.call_args.kwargs["params"]
-    assert params["metadata"] == {"item_id": "item-6", "item_name": "Mirror"}
+    assert params["metadata"] == {"item_id": "item-6", "item_name": "Mirror", "authorized_amount_sen": "8000"}
     assert "customer_email" not in params

@@ -74,8 +74,7 @@ def list_all_items() -> str:
 
     if items:
         results = [
-            f"• ID: {item.get('id')} | Name: {item.get('name')} | Price: RM{item.get('price')}"
-            for item in items
+            f"• ID: {item.get('id')} | Name: {item.get('name')} | Price: RM{item.get('price')}" for item in items
         ]
         return "\n".join(results)
 
