@@ -69,7 +69,26 @@ RESEND_WEBHOOK_SECRET = os.getenv("RESEND_WEBHOOK_SECRET")
 # Inbound mail (e.g. support@gg-selling-ez.app) has no real mailbox yet — forward it
 # to a real inbox instead of standing up a full mail server.
 RESEND_FORWARD_TO = os.getenv("RESEND_FORWARD_TO")
-RESEND_FORWARD_FROM = os.getenv("RESEND_FORWARD_FROM")
+
+
+def _default_sender(frontend_url: str | None) -> str | None:
+    """`noreply@<storefront domain>` for a public storefront, else None.
+
+    Prod never set RESEND_FORWARD_FROM, and the mailer refuses to send without
+    a sender, so every receipt, alert and reset email silently failed
+    (SPEC-090). The storefront's own domain is the verified Resend sender.
+    """
+    from urllib.parse import urlparse
+
+    host = (urlparse(frontend_url or "").hostname or "").lower()
+    if not host or "." not in host or host.endswith(".localhost") or host.replace(".", "").isdigit():
+        return None
+    if host.startswith("www."):
+        host = host[4:]
+    return f"gg-selling-ez <noreply@{host}>"
+
+
+RESEND_FORWARD_FROM = os.getenv("RESEND_FORWARD_FROM") or _default_sender(os.getenv("FRONTEND_URL"))
 # Only these recipient addresses get forwarded. Inbound receiving is domain-wide
 # (any address @gg-selling-ez.app hits the webhook), so this allowlist keeps bounces/
 # auto-replies to RESEND_FORWARD_FROM (and anything else unexpected) from being

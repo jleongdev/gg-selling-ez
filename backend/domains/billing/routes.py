@@ -2,6 +2,7 @@ import asyncio
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 
+from core.cache import check_rate_limit, get_rate_limit_retry_after
 from core.connector import admin_supabase
 from core.csrf import verify_user_csrf_token
 from core.logger import logger
@@ -13,6 +14,9 @@ from domains.catalog import CatalogService, normalise_courier, resolve_image_pat
 from domains.identity import get_user_id_from_body_or_token, verify_admin, verify_user_token
 
 router = APIRouter(prefix="/payment", tags=["Payment"])
+
+# Per-user checkout sessions (SPEC-090).
+CHECKOUT_USER_MAX, CHECKOUT_USER_WINDOW = 10, 600
 
 
 @router.post("/checkout", dependencies=[Depends(verify_user_csrf_token)])
@@ -31,6 +35,17 @@ def checkout(
         # Require a valid (and non-banned) session. The buyer is always the
         # authenticated user — never trust the user_id from the body.
         user_id = get_user_id_from_body_or_token(payload.user_id, token_user_id)
+
+        # SPEC-090: each call opens a Stripe Checkout session. A buyer needs a
+        # few; a script hammering this would spam Stripe and our order rows.
+        checkout_key = f"checkout:{user_id}"
+        if not check_rate_limit(checkout_key, CHECKOUT_USER_MAX, CHECKOUT_USER_WINDOW):
+            retry_after = get_rate_limit_retry_after(checkout_key, default=CHECKOUT_USER_WINDOW)
+            raise HTTPException(
+                status_code=429,
+                detail="Too many checkout attempts. Please wait a few minutes.",
+                headers={"Retry-After": str(retry_after)},
+            )
 
         item_id = payload.item_id
 

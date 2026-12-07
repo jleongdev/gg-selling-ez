@@ -122,7 +122,9 @@ async def test_cf_connecting_ip_keys_the_rate_limit(monkeypatch):
     monkeypatch.setattr(limiter_module, "CATALOG_LIMIT", "1/minute")
     app, _ = create_test_app()
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+    # The peer is a Cloudflare edge, so CF-Connecting-IP names the client.
+    transport = ASGITransport(app=app, client=("172.68.10.5", 443))
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
         # IP 1 uses its budget
         r1 = await ac.get("/items", headers={"CF-Connecting-IP": "198.51.100.1"})
         assert r1.status_code == 200
@@ -134,6 +136,18 @@ async def test_cf_connecting_ip_keys_the_rate_limit(monkeypatch):
         # IP 2 has fresh budget
         r2 = await ac.get("/items", headers={"CF-Connecting-IP": "198.51.100.2"})
         assert r2.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_spoofed_cf_connecting_ip_does_not_buy_a_fresh_budget(monkeypatch):
+    """SPEC-090: a caller that skips Cloudflare cannot rotate CF-Connecting-IP."""
+    monkeypatch.setattr(limiter_module, "CATALOG_LIMIT", "1/minute")
+    app, _ = create_test_app()
+
+    transport = ASGITransport(app=app, client=("203.0.113.50", 443))
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        assert (await ac.get("/items", headers={"CF-Connecting-IP": "198.51.100.1"})).status_code == 200
+        assert (await ac.get("/items", headers={"CF-Connecting-IP": "198.51.100.2"})).status_code == 429
 
 
 @pytest.mark.asyncio

@@ -70,8 +70,24 @@ async def test_resolving_the_session_does_not_block_the_event_loop(monkeypatch):
     assert notification_broker.has_subscribers("user-sse-slow") is False
 
     gen = response.body_iterator
-    assert await gen.__anext__() == ": connected\n\n"
+    assert await gen.__anext__() == "retry: 1000\n: connected\n\n"
     assert notification_broker.has_subscribers("user-sse-slow") is True
 
     await gen.aclose()
     assert notification_broker.has_subscribers("user-sse-slow") is False
+
+
+async def test_stream_closes_itself_before_the_platform_timeout(monkeypatch):
+    """SPEC-090: Vercel kills a function at 300 s and logs an error. The stream
+    ends first, unsubscribes, and the client's EventSource reconnects."""
+    import core.notifications as notifications
+    from core.notifications import notification_broker, sse_stream
+
+    monkeypatch.setattr(notifications, "SSE_MAX_SECONDS", 0)
+    request = MagicMock()
+    request.is_disconnected = AsyncMock(return_value=False)
+
+    chunks = [chunk async for chunk in sse_stream("user-sse-deadline", request).body_iterator]
+
+    assert chunks == ["retry: 1000\n: connected\n\n"]
+    assert notification_broker.has_subscribers("user-sse-deadline") is False
