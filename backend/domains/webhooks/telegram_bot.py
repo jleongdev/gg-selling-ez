@@ -296,7 +296,9 @@ async def process_update(update: dict) -> None:
         state = await get_state(chat_id)
 
         if message.get("photo"):
-            if state and state.get("step") == "photos":
+            group = message.get("media_group_id")
+            late_album_photo = bool(state and group and state.get("album_key") == f"tg:album:{chat_id}:{group}")
+            if state and (state.get("step") == "photos" or late_album_photo):
                 from domains.webhooks.telegram_listing import handle_photo_message
 
                 await handle_photo_message(chat_id, telegram_id, state, message)
