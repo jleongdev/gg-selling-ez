@@ -40,9 +40,12 @@ const LOCALES = ["en", "ms", "zh"] as const;
 // Description:" (or its Malay and Chinese form). The title and category show
 // elsewhere, so hide that header. Mirrors backend core/listing_text.py, which
 // strips it from new listings.
+// Regex patterns that match generated text; never displayed.
 const FIELD_LABELS =
+  // i18n-ignore: regex pattern
   "product name|item name|product title|name|title|category|categories|brand name|nama produk|nama barang|nama|tajuk|kategori|产品名称|商品名称|名称|标题|类别|分类|商品类别|产品类别";
 const INTRO_LABELS =
+  // i18n-ignore: regex pattern
   "description|product description|item description|penerangan|keterangan|deskripsi|描述|商品描述|产品描述";
 const DECOR = "[#>*_\\-\\s]*";
 const FIELD_LINE = new RegExp(`^${DECOR}(?:${FIELD_LABELS})${DECOR}\\s*[:：].*$`, "i");
