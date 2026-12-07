@@ -1,0 +1,252 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cream: #f1e9de;
+  --color-sand: #e6ccb2;
+  --color-tan: #ddb892;
+  --color-mocha: #b08969;
+  --color-bark: #9c6644;
+  --color-coffee: #7f5539;
+  --color-ink: #221712;
+  --color-ok: #3f6b3a;
+  --color-warn: #8a5f0a;
+  --color-bad: #a23b2a;
+  --color-info: #345c8a;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+:root {
+  --radius-box: 6px;
+}
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+  }
+
+  body {
+    background-color: var(--color-cream);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-bark);
+    outline-offset: 2px;
+  }
+
+  div,
+  section,
+  article,
+  aside,
+  button,
+  input,
+  select,
+  textarea,
+  table {
+    border-radius: var(--radius-box);
+  }
+}
+
+@layer components {
+  /* -------------------------------------------------------------- buttons */
+
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger,
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    border: 1px solid transparent;
+    padding: 0.5rem 1rem;
+    font-weight: 600;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease;
+    white-space: nowrap;
+  }
+
+  .btn-primary {
+    background-color: var(--color-coffee);
+    border-color: var(--color-coffee);
+    color: var(--color-cream);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background-color: var(--color-bark);
+    border-color: var(--color-bark);
+  }
+
+  .btn-secondary {
+    background-color: transparent;
+    border-color: var(--color-coffee);
+    color: var(--color-ink);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background-color: var(--color-sand);
+  }
+
+  .btn-danger {
+    background-color: var(--color-bad);
+    border-color: var(--color-bad);
+    color: #fff;
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background-color: #8a2f21;
+    border-color: #8a2f21;
+  }
+
+  .btn-ghost {
+    background-color: transparent;
+    border-color: transparent;
+    color: var(--color-coffee);
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background-color: rgba(127, 85, 57, 0.1);
+    color: var(--color-ink);
+  }
+
+  .btn-primary:disabled,
+  .btn-secondary:disabled,
+  .btn-danger:disabled,
+  .btn-ghost:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .btn-sm {
+    padding: 0.25rem 0.6rem;
+    font-size: 0.8125rem;
+  }
+
+  /* --------------------------------------------------------------- inputs */
+
+  .input-base,
+  .select-base,
+  .textarea-base {
+    background-color: #fffdf9;
+    border: 1px solid var(--color-tan);
+    color: var(--color-ink);
+    padding: 0.5rem 0.7rem;
+    width: 100%;
+    font-size: 0.875rem;
+  }
+
+  .input-base::placeholder,
+  .textarea-base::placeholder {
+    color: var(--color-mocha);
+  }
+
+  .input-base:focus,
+  .select-base:focus,
+  .textarea-base:focus {
+    outline: 2px solid var(--color-bark);
+    outline-offset: -1px;
+  }
+
+  .select-base {
+    cursor: pointer;
+    appearance: auto;
+  }
+
+  .textarea-base {
+    min-height: 4.5rem;
+    resize: vertical;
+  }
+
+  /* ---------------------------------------------------------------- cards */
+
+  .card {
+    background-color: #fdfbf7;
+    border: 1px solid var(--color-tan);
+  }
+
+  /* ---------------------------------------------------------------- table */
+
+  .table-base {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+
+  .table-base thead th {
+    background-color: #efe4d6;
+    color: var(--color-coffee);
+    text-align: left;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid var(--color-tan);
+  }
+
+  .table-base tbody td {
+    padding: 0.65rem 0.75rem;
+    border-bottom: 1px solid rgba(221, 184, 146, 0.5);
+    vertical-align: middle;
+  }
+
+  .table-base tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .table-base tbody tr:hover {
+    background-color: rgba(230, 204, 178, 0.25);
+  }
+}
+
+@keyframes toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@utility animate-fade-in {
+  animation: fade-in 140ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
