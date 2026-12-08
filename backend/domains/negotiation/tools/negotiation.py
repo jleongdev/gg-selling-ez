@@ -143,9 +143,10 @@ def evaluate_offer(
         # SPEC-047: concede a rounded fraction of the gap on natural RM increments.
         gap = anchor - offered_price
         step = CHEAP_ITEM_COUNTER_STEP_RM if listed_price < CHEAP_ITEM_THRESHOLD_RM else COUNTER_STEP_RM
-        concession = _round_to_step(gap * COUNTER_CONCESSION_RATIO, step)
-        if concession <= 0:
-            return None
+        share = gap * COUNTER_CONCESSION_RATIO
+        # SPEC-094: a concession that rounds to 0 left the price stuck for good,
+        # so fall back to RM1 steps and always move at least RM1.
+        concession = _round_to_step(share, step) or _round_to_step(share, 1.0) or 1.0
         candidate = float(round(anchor - concession))
         return candidate if offered_price < candidate < anchor else None
 
@@ -161,9 +162,9 @@ def evaluate_offer(
     elif offered_price >= min_price:
         counter = make_counter()
         if counter is None:
+            # No price fits between the offer and ours (SPEC-094).
             result = (
-                f"HOLD: Offer of RM{offered_price} is close to your price of RM{anchor:.0f}. "
-                f"Restate RM{anchor:.0f} and don't go lower this round."
+                f"ACCEPT: Offer of RM{offered_price} is within a step of your price of RM{anchor:.2f}. Take the deal."
             )
         else:
             result = (

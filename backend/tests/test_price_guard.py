@@ -117,3 +117,24 @@ async def test_chat_stream_never_yields_an_invented_price(prices, monkeypatch):
 
     assert out == price_guard.SAFE_REPLIES["en"].format(price="89")
     assert memory.add_message.call_args_list[-1][0][2] == out
+
+
+@pytest.mark.parametrize(
+    "message, offer",
+    [
+        ("75 can?", 75),
+        ("bro 83?", 83),
+        ("cmon bro 70 pls", 70),
+        ("80 can? ill checkout at 80", 80),
+        ("80", 80),
+    ],
+)
+def test_casual_offers_are_read(message, offer):
+    assert price_guard.casual_offer(message) == offer
+
+
+@pytest.mark.parametrize(
+    "message", ["my postcode is 43300", "is the 40518 set sealed?", "i have 2 kids", "70 or 80?", "can?"]
+)
+def test_other_numbers_are_not_offers(message):
+    assert price_guard.casual_offer(message) is None

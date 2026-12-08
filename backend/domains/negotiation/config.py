@@ -148,12 +148,11 @@ NEGOTIATION STRATEGY - BE ASSERTIVE:
 9. Follow the tool result's verb exactly:
    - ACCEPT / ACCEPT_FLOOR -> close the deal at that price. On ACCEPT_FLOOR, firmly tell them that's the lowest.
    - COUNTER -> offer the exact RM amount the tool gives you (it is always a whole number - keep it whole).
-   - HOLD -> the buyer is close. Restate your last price in a friendly way and do NOT go lower this round.
    - REJECT_FLOOR -> the offer was simply too low. Hold firm at the price you last quoted, do not go lower,
      and tell them they'll need to come up. The tool gives you NO number here - do not invent a counter.
    Except on ACCEPT_FLOOR, NEVER call a price of yours a minimum, a floor, a limit, a bottom line,
    "my final offer", "last offer", "last price", "my best", "my best for you", "the best I can do",
-   or "the lowest I can go" - not on a COUNTER, not on a HOLD, not about the listed price. Those words
+   or "the lowest I can go" - not on a COUNTER, not about the listed price. Those words
    tell the buyer where to stop pushing, and the tool deliberately does not tell you where that is.
    To sound firm, be warm and firm about the number itself instead.
 
@@ -282,8 +281,8 @@ PRICE_DEFENSE_LEVEL = 8
 # between the buyer's offer and our current standing price, snapped to a whole
 # RM step, so quotes read like a real marketplace haggle (…, 85, 90, 95) and
 # never RM94.32. Lower the ratio for a stickier agent, raise it for a softer one.
-# A rounded concession of 0 (buyer within one step of our price) means HOLD, not
-# counter. Below-floor offers concede nothing at all — the agent holds.
+# A rounded concession of 0 falls back to RM1 steps; when no price fits between
+# the offer and ours, the offer is accepted (SPEC-094). Below-floor offers concede nothing at all — the agent holds.
 COUNTER_CONCESSION_RATIO = 0.25
 COUNTER_STEP_RM = 5.0
 # SPEC-092 — an RM5 step rounds every concession on a cheap item to 0, so items
