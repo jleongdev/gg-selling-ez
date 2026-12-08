@@ -34,6 +34,7 @@ from .knowledge import item_knowledge_card, turn_needs_vision
 from .link_guard import sanitize_payment_links, split_safe_prefix
 from .llm_factory import ProviderInfo, current_provider, get_chat_model, llm_session
 from .memory import ConversationMemory
+from .price_guard import enforce_prices, evaluate_buyer_offer
 from .shipping_confirm import apply_saved_shipping_on_yes
 
 # Import Direct Tools (Unified Single-Agent Architecture - SPEC-079 / ADR-0026)
@@ -369,6 +370,21 @@ def _replay_ai_turn(messages: list, row: dict, with_trace: bool) -> None:
     messages.append(AIMessage(content=row["content"]))
 
 
+def _turn_note(user_id: str, item_id: str | None, message: str) -> str | None:
+    """Server-side work done before the model runs, as notes for it."""
+    notes = [
+        apply_saved_shipping_on_yes(user_id, item_id, message),
+        evaluate_buyer_offer(user_id, item_id, message),
+    ]
+    return "\n\n".join(n for n in notes if n) or None
+
+
+def _reply_language(message: str, history: list[dict], language: str | None) -> str:
+    from .language import conversation_language
+
+    return conversation_language(message, history, language or get_user_language())
+
+
 def fetch_history(user_id: str) -> list[dict]:
     """This turn's window of prior messages, with SPEC-087 tool traces.
 
@@ -530,7 +546,7 @@ async def chat(
     logger.info(f"Customer Agent processing message for user {user_id} (lang={language or 'en'})...")
     async with llm_session() as provider:
         logger.info(f"Turn served by {provider.provider} ({provider.model})")
-        note = await asyncio.to_thread(apply_saved_shipping_on_yes, user_id, item_id, message)
+        note = await asyncio.to_thread(_turn_note, user_id, item_id, message)
         messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history, note)
         result = await _get_customer_agent().ainvoke({"messages": messages})
         agent_response = _extract_text_from_content(result["messages"][-1].content)
@@ -538,6 +554,15 @@ async def chat(
 
     # SPEC-088: a payment URL leaves here only if this server issued it.
     agent_response = sanitize_payment_links(agent_response, user_id, item_id)
+
+    # SPEC-093: nor may a price the server did not authorise.
+    agent_response = enforce_prices(
+        agent_response,
+        user_id,
+        item_id,
+        [(c["name"], c["result"]) for c in trace],
+        _reply_language(message, history, language),
+    )
 
     # Save agent response, with the tools it called (SPEC-087) so the next turn's
     # transcript shows the call rather than just its conclusion.
@@ -659,7 +684,7 @@ async def chat_stream(
         # attribution chip while the answer is still generating.
         yield {"provider": provider.as_metadata()}
 
-        note = await asyncio.to_thread(apply_saved_shipping_on_yes, user_id, item_id, message)
+        note = await asyncio.to_thread(_turn_note, user_id, item_id, message)
         messages = await asyncio.to_thread(_build_messages, user_id, message, item_id, files, language, history, note)
         async for chunk, _metadata in _get_customer_agent().astream({"messages": messages}, stream_mode="messages"):
             # A tool's result is not forwarded to the buyer, but it is half of
@@ -702,13 +727,34 @@ async def chat_stream(
                 if safe:
                     safe = sanitize_payment_links(safe, user_id, item_id)
                     collected.append(safe)
-                    yield safe
+                    # SPEC-093: with an item in context the reply is held until
+                    # its prices can be checked; text cannot be unsent.
+                    if not item_id:
+                        yield safe
 
     # Anything still held back was never closed — judge it and let it go.
     if link_buffer:
         tail = sanitize_payment_links(link_buffer, user_id, item_id)
         if tail:
             collected.append(tail)
-            yield tail
+            if not item_id:
+                yield tail
+
+    if item_id and collected:
+        results = [
+            (call["name"], streamed_results[call_id])
+            for call_id, call in streamed_calls.items()
+            if call_id in streamed_results
+        ]
+        reply = await asyncio.to_thread(
+            enforce_prices,
+            "".join(collected),
+            user_id,
+            item_id,
+            results,
+            _reply_language(message, history, language),
+        )
+        collected = [reply]
+        yield reply
 
     await _persist_stream(user_id, item_id, collected, streamed_calls, streamed_results)

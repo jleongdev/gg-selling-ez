@@ -92,6 +92,11 @@ def evaluate_offer(
     elif extra_discount_percent > MAX_EXTRA_DISCOUNT_PERCENT:
         extra_discount_percent = MAX_EXTRA_DISCOUNT_PERCENT
 
+    # SPEC-093: the server may already have evaluated this offer this turn.
+    done = context.server_evaluation.get()
+    if done and not extra_discount_percent and done[0] == item_id and abs(done[1] - offered_price) < 0.005:
+        return done[2]
+
     context_item_id = context.get_item_id()
 
     # Service role is required because `min_price` is revoked from anon/authenticated (SPEC-036).
