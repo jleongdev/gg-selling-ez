@@ -76,3 +76,8 @@ closes — the rhythm of an actual haggle.
 
 Items listed below RM50 use an RM1 counter step. The RM5 step rounded every
 concession on these items to 0, so the agent never moved.
+
+## Amendment (SPEC-094)
+
+A concession that rounds to zero now uses RM1 steps. If no price fits between
+the offer and the standing price, the agent accepts. `HOLD:` is retired.

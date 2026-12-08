@@ -286,18 +286,25 @@ def test_offer_below_anchor_above_floor_is_countered(fake_supabase, patch_supaba
     )
 
 
-def test_offer_within_one_step_of_the_anchor_is_held_not_countered(fake_supabase, patch_supabase):
-    """SPEC-047: with anchor=100 and offered=99 the rounded concession is 0
-    (25% of RM1 rounds to nothing), so the tool holds this round rather than
-    shaving off loose change or quoting RM100 back as a "counter"."""
+def test_offer_one_ringgit_under_the_anchor_is_accepted(fake_supabase, patch_supabase):
+    """SPEC-094: no price fits between RM99 and RM100, so take the offer."""
     _set_item(fake_supabase, {"price": 100, "min_price": 70})
     patch_supabase("core.connector", admin=fake_supabase)
 
     result = _invoke_offer(item_id="i", offered_price=99.0)
 
-    assert result == (
-        "HOLD: Offer of RM99.0 is close to your price of RM100. Restate RM100 and don't go lower this round."
-    )
+    assert result == "ACCEPT: Offer of RM99.0 is within a step of your price of RM100.00. Take the deal."
+
+
+@pytest.mark.parametrize("offer, expected", [(75.0, "Counter with RM82 "), (80.0, "Counter with RM83 ")])
+def test_small_gap_still_moves_the_standing_price(fake_supabase, patch_supabase, offer, expected):
+    """SPEC-094: these held at RM84 for good when the RM5 step rounded to 0."""
+    _set_item(fake_supabase, {"price": 89, "min_price": 70})
+    patch_supabase("core.connector", admin=fake_supabase)
+    context.current_user_id.set("buyer-1")
+    redis_client.set("negotiated_price:buyer-1:i", "84.0")
+
+    assert expected in _invoke_offer(item_id="i", offered_price=offer)
 
 
 def test_cheap_item_is_countered_in_rm1_steps(fake_supabase, patch_supabase):
@@ -559,19 +566,17 @@ def test_reject_floor_commits_nothing_because_the_agent_did_not_move(fake_supaba
     assert context.pending_discount.get() is None
 
 
-def test_hold_within_one_step_commits_nothing(fake_supabase, patch_supabase):
-    """A HOLD round (offer within one RM step of the standing price) also moves
-    no price, so it must not commit -- otherwise a near-miss offer would silently
-    become the checkout price."""
+def test_near_miss_offer_is_accepted_and_committed(fake_supabase, patch_supabase):
+    """SPEC-094: the accepted offer becomes the checkout price."""
     _set_item(fake_supabase, {"price": 100, "min_price": 70})
     patch_supabase("core.connector", admin=fake_supabase)
     context.set_context(user_id="user-1", item_id="i")
 
     result = _invoke_offer(item_id="i", offered_price=99.0)
 
-    assert result.startswith("HOLD:")
-    assert redis_client.get("negotiated_price:user-1:i") is None
-    assert context.pending_discount.get() is None
+    assert result.startswith("ACCEPT:")
+    assert redis_client.get("negotiated_price:user-1:i") == "99.0"
+    assert context.pending_discount.get() == 99.0
 
 
 def test_no_user_id_in_context_skips_redis_write_and_pending_discount(fake_supabase, patch_supabase):

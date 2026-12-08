@@ -18,7 +18,15 @@ from . import context
 
 _AMOUNT = r"(\d[\d,]*(?:\.\d+)?)"
 AMOUNT_RE = re.compile(rf"(?:\bRM\s*{_AMOUNT})|(?:{_AMOUNT}\s*(?:ringgit\b|令吉|块))", re.IGNORECASE)
-BARE_NUMBER_RE = re.compile(rf"^\s*{_AMOUNT}\s*[?!.]*\s*$")
+
+# Words that may surround a number in a casual offer ("cmon bro 70 pls"). Any
+# other word means the number may be something else, such as a postcode.
+OFFER_WORDS = frozenset(
+    "a about ah at bagi boleh boss bro can checkout cmon come deal do for give how i ill if is it just ke "
+    "kah la lah last leh me my nak now offer ok okay on only pay please pls sis tak take then u what will "
+    "would you".split()
+)
+NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 
 CLAUSE_SPLIT_RE = re.compile(r"\n|(?<=[.!?])\s+|[。！？，；]|[,;]\s|\s[-–—]\s|\bbut\b|\btapi\b|但", re.IGNORECASE)
 REFUSAL_RE = re.compile(
@@ -43,6 +51,16 @@ SAFE_REPLIES = {
 
 def amounts(text: str) -> list[float]:
     return [float((a or b).replace(",", "")) for a, b in AMOUNT_RE.findall(text or "")]
+
+
+def casual_offer(message: str) -> float | None:
+    """The price in a message made only of one number and offer words, or None."""
+    text = (message or "").lower().replace("'", "").replace("’", "")
+    numbers = {float(n) for n in NUMBER_RE.findall(text)}
+    words = re.findall(r"[^\W\d_]+", NUMBER_RE.sub(" ", text))
+    if len(numbers) != 1 or not set(words) <= OFFER_WORDS:
+        return None
+    return numbers.pop()
 
 
 def _listed_and_authorised(user_id: str, item_id: str) -> tuple[float, float] | None:
@@ -70,9 +88,9 @@ def evaluate_buyer_offer(user_id: str | None, item_id: str | None, message: str)
     if not user_id or not item_id:
         return None
     named = amounts(message)
-    bare = BARE_NUMBER_RE.match(message or "")
-    if bare:
-        named.append(float(bare.group(1).replace(",", "")))
+    casual = casual_offer(message)
+    if casual is not None:
+        named.append(casual)
     if not named:
         return None
     prices = _listed_and_authorised(user_id, item_id)
