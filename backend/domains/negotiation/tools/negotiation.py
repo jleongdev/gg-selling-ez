@@ -7,7 +7,13 @@ from core.logger import logger
 from domains.billing import BillingService
 from domains.catalog import CatalogService
 from domains.negotiation import context
-from domains.negotiation.config import COUNTER_CONCESSION_RATIO, COUNTER_STEP_RM, DISCOUNT_SCORING_GUIDE
+from domains.negotiation.config import (
+    CHEAP_ITEM_COUNTER_STEP_RM,
+    CHEAP_ITEM_THRESHOLD_RM,
+    COUNTER_CONCESSION_RATIO,
+    COUNTER_STEP_RM,
+    DISCOUNT_SCORING_GUIDE,
+)
 
 # Hard upper bound on buyer-earned extra discounts (SPEC-116 / SEC-18).
 # The scoring guide only awards 0%, 5%, or 10%; clamping in code prevents
@@ -19,7 +25,7 @@ def _round_to_step(value: float, step: float) -> float:
     """Round `value` to the nearest multiple of `step`, halves rounding up.
 
     Keeps every price the agent *quotes* on a natural marketplace increment
-    (RM5 by default) so a counter reads as "RM90", never "RM89.50" (SPEC-047).
+    (RM5, or RM1 for cheap items) so a counter reads as "RM90", never "RM89.50" (SPEC-047).
     """
     if step <= 0:
         return value
@@ -131,7 +137,8 @@ def evaluate_offer(
     def make_counter() -> float | None:
         # SPEC-047: concede a rounded fraction of the gap on natural RM increments.
         gap = anchor - offered_price
-        concession = _round_to_step(gap * COUNTER_CONCESSION_RATIO, COUNTER_STEP_RM)
+        step = CHEAP_ITEM_COUNTER_STEP_RM if listed_price < CHEAP_ITEM_THRESHOLD_RM else COUNTER_STEP_RM
+        concession = _round_to_step(gap * COUNTER_CONCESSION_RATIO, step)
         if concession <= 0:
             return None
         candidate = float(round(anchor - concession))

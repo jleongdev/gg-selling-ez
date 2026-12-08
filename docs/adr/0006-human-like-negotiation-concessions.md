@@ -71,3 +71,8 @@ closes — the rhythm of an actual haggle.
 - **Risk:** A model with a hard "no" can still stall a conversation. Mitigated by
   the `HOLD:`/`REJECT_FLOOR:` results carrying an explicit instruction to
   restate the last quote, so the model always has a concrete line to deliver.
+
+## Amendment (SPEC-092)
+
+Items listed below RM50 use an RM1 counter step. The RM5 step rounded every
+concession on these items to 0, so the agent never moved.
