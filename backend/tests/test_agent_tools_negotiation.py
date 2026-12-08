@@ -300,6 +300,26 @@ def test_offer_within_one_step_of_the_anchor_is_held_not_countered(fake_supabase
     )
 
 
+def test_cheap_item_is_countered_in_rm1_steps(fake_supabase, patch_supabase):
+    """SPEC-092: an RM5 step rounded this RM1.25 concession to 0 and held forever."""
+    _set_item(fake_supabase, {"price": 10, "min_price": 5})
+    patch_supabase("core.connector", admin=fake_supabase)
+
+    result = _invoke_offer(item_id="i", offered_price=5.0)
+
+    assert result.startswith("COUNTER:")
+    assert "Counter with RM9 " in result
+
+
+def test_item_at_the_cheap_threshold_keeps_the_rm5_step(fake_supabase, patch_supabase):
+    _set_item(fake_supabase, {"price": 50, "min_price": 20})
+    patch_supabase("core.connector", admin=fake_supabase)
+
+    result = _invoke_offer(item_id="i", offered_price=30.0)
+
+    assert "Counter with RM45 " in result
+
+
 def test_counter_anchors_to_the_prior_standing_price_in_whole_rm_steps(fake_supabase, patch_supabase):
     """SPEC-047 worked example: after coming down to RM90 (stored server-side),
     an RM70 offer is countered at RM85 -- 25% of the RM20 gap, on a natural RM5

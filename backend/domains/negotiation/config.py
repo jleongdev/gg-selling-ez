@@ -286,5 +286,9 @@ PRICE_DEFENSE_LEVEL = 8
 # counter. Below-floor offers concede nothing at all — the agent holds.
 COUNTER_CONCESSION_RATIO = 0.25
 COUNTER_STEP_RM = 5.0
+# SPEC-092 — an RM5 step rounds every concession on a cheap item to 0, so items
+# listed below the threshold haggle in RM1 steps instead.
+CHEAP_ITEM_THRESHOLD_RM = 50.0
+CHEAP_ITEM_COUNTER_STEP_RM = 1.0
 
 CLOUD_AGENT_TEMPERATURE = float(os.getenv("CLOUD_AGENT_TEMPERATURE", "0.7"))
