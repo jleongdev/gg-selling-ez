@@ -70,6 +70,11 @@ pending_discount = _TurnSignal("discount")
 pending_handoff = _TurnSignal("handoff")
 
 
+# SPEC-093: (item_id, offer, result) the server evaluated before the model ran,
+# so a repeat call by the model cannot concede twice in one turn.
+server_evaluation = _TurnSignal("server_evaluation")
+
+
 def new_turn():
     """Open a fresh signal box for the turn about to run.
 
