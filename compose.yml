@@ -6,7 +6,7 @@ x-logging: &default-logging
 
 services:
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     container_name: gg-selling-ez-redis
     restart: unless-stopped
     ports:
